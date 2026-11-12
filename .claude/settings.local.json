@@ -1,0 +1,43 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(rtk ls *)",
+      "Bash(find / -name \"Typography.kt\" -path \"*material3*\" 2>/dev/null | head; find / -path \"*compose-material3*\" -name \"*.aar\" 2>/dev/null | head)",
+      "Bash(find ~/.gradle /root/.gradle /C/Users/user/.gradle -name \"material3*.aar\" 2>/dev/null | head; echo \"---\"; find ~/.gradle /root/.gradle /C/Users/user/.gradle -path \"*material3*\" -name \"*.jar\" 2>/dev/null | head)",
+      "Bash(rm -rf /tmp/m3)",
+      "Bash(mkdir -p /tmp/m3)",
+      "Read(//tmp/**)",
+      "Bash(unzip -o -j \"/c/Users/user/.gradle/caches/modules-2/files-2.1/androidx.compose.material3/material3/1.4.0/6064b108969ab5557a0c19c7e026554f377cecf5/material3.aar\" classes.jar)",
+      "Bash(unzip -o classes.jar androidx/compose/material3/Typography.class)",
+      "Bash(./gradlew :app:compileDebugKotlin -q)",
+      "Bash(grep -oE \"file:///[^:]+\")",
+      "Bash(rtk grep *)",
+      "Bash(./gradlew :app:assembleDebug -q)",
+      "Bash(sed -i 's/PaddingValues\\(horizontal = 20.dp, top = 44.dp, bottom = 16.dp\\)/PaddingValues\\(start = 20.dp, top = 44.dp, end = 20.dp, bottom = 16.dp\\)/g' app/src/main/java/com/example/myexpenseapp/ui/screens/HomeScreen.kt)",
+      "Bash(sed -i 's/PaddingValues\\(horizontal = 20.dp, bottom = 20.dp\\)/PaddingValues\\(start = 20.dp, top = 0.dp, end = 20.dp, bottom = 20.dp\\)/g' app/src/main/java/com/example/myexpenseapp/ui/screens/HomeScreen.kt)",
+      "Bash(sed -i 's/PaddingValues\\(horizontal = 20.dp, bottom = 0.dp\\)/PaddingValues\\(start = 20.dp, top = 0.dp, end = 20.dp, bottom = 0.dp\\)/g' app/src/main/java/com/example/myexpenseapp/ui/screens/HomeScreen.kt)",
+      "Bash(sed -i 's/PaddingValues\\(horizontal = 20.dp, bottom = 12.dp\\)/PaddingValues\\(start = 20.dp, top = 0.dp, end = 20.dp, bottom = 12.dp\\)/g' app/src/main/java/com/example/myexpenseapp/ui/screens/HomeScreen.kt)",
+      "Bash(sed -i 's/PaddingValues\\(horizontal = 20.dp, vertical = 8.dp\\)/PaddingValues\\(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 8.dp\\)/g' app/src/main/java/com/example/myexpenseapp/ui/screens/HomeScreen.kt)",
+      "Bash(sed -i 's/PaddingValues\\(horizontal = 20.dp, top = 44.dp, bottom = 16.dp\\)/PaddingValues\\(start = 20.dp, top = 44.dp, end = 20.dp, bottom = 16.dp\\)/g' app/src/main/java/com/example/myexpenseapp/ui/screens/AdminScreen.kt)",
+      "Bash(sed -i 's/PaddingValues\\(horizontal = 20.dp, bottom = 100.dp\\)/PaddingValues\\(start = 20.dp, top = 0.dp, end = 20.dp, bottom = 100.dp\\)/g' app/src/main/java/com/example/myexpenseapp/ui/screens/AdminScreen.kt)",
+      "Bash(sed -i 's/PaddingValues\\(horizontal = 16.dp\\)/PaddingValues\\(start = 16.dp, top = 0.dp, end = 16.dp, bottom = 0.dp\\)/g' app/src/main/java/com/example/myexpenseapp/ui/screens/AdminScreen.kt)",
+      "Bash(sed -i 's/PaddingValues\\(horizontal = 20.dp, vertical = 10.dp\\)/PaddingValues\\(start = 20.dp, top = 10.dp, end = 20.dp, bottom = 10.dp\\)/g' app/src/main/java/com/example/myexpenseapp/ui/screens/AdminScreen.kt)",
+      "Bash(rm -rf /tmp/mic)",
+      "Bash(mkdir -p /tmp/mic)",
+      "Bash(unzip -o -j \"/c/Users/user/.gradle/caches/modules-2/files-2.1/androidx.compose.material/material-icons-core-android/1.7.8/ac2d240fc7e5a826b08124beac25504df071bce0/material-icons-core-release.aar\" classes.jar)",
+      "Bash(unzip -o classes.jar \"androidx/compose/material/icons/Icons.class\")",
+      "Bash(javap -p androidx/compose/material/icons/Icons.class)",
+      "Bash(rtk find *)",
+      "Bash(unzip -l classes.jar)",
+      "Bash(unzip -o classes.jar \"androidx/compose/material/icons/filled/HomeKt.class\")",
+      "Bash(javap -p 'androidx/compose/material/icons/filled/HomeKt.class')",
+      "Bash(javap -p androidx/compose/material/icons/filled/HomeKt.class)",
+      "Bash(./gradlew --stop)",
+      "Bash(./gradlew assembleDebug --console=plain -q)",
+      "Bash(unzip -l \"/c/Users/user/AndroidStudioProjects/MyExpenseApp/app/build/outputs/apk/debug/app-debug.apk\")",
+      "Bash(unzip -l \"/c/Users/user/AndroidStudioProjects/MyExpenseApp/app/build/intermediates/apk/debug/app-debug.apk\")",
+      "Bash(./gradlew :app:compileDebugKotlin --no-daemon -q)",
+      "Bash(./gradlew :app:clean :app:compileDebugKotlin --no-daemon -q)"
+    ]
+  }
+}

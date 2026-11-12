@@ -1,0 +1,35 @@
+*.iml
+.gradle
+/local.properties
+/supabase.local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.jar
+*.class
+
+# Signed APK / keystore
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Google services / secrets
+google-services.json
+secrets.properties
+*.properties
+
+# OS
+Thumbs.db
