@@ -1,40 +1,39 @@
-# My-Expense-App
+# Moo On
 
-An Android expense-tracking app built with **Kotlin** and **Android Studio**. Track your daily expenses, manage budgets, and view spending reports.
+An Android app for tracking expenses, managing budgets and savings, and splitting bills with friends.
 
-## Tech Stack
+## Features
 
-- Kotlin
-- Android (Gradle)
-- Jetpack Compose / XML layouts
-- Supabase (backend, `supabase/` folder)
+- Income and expense records, wallet cards, and reports
+- Budgets, savings goals, and bill reminders
+- Receipt scanning and shared bills
+- Friends, groups, and private chat
+- English and Chinese, multiple currencies, and light/dark themes
 
-## Project Structure
+Built with Kotlin, Jetpack Compose, and Supabase.
 
-```
-app/                        # App module source
-supabase/                   # Supabase backend config
-build.gradle.kts            # Project-level build config
-settings.gradle.kts         # Module settings
-gradle.properties           # Gradle properties
-local.properties            # Local SDK path (ignored)
-gradlew / gradlew.bat       # Gradle wrapper
-```
+## Screenshots
+
+| Sign In | Home | Reports |
+|---------|------|---------|
+| <img src="docs/screenshots/01-sign-in.png" width="200"/> | <img src="docs/screenshots/02-home.png" width="200"/> | <img src="docs/screenshots/03-reports.png" width="200"/> |
 
 ## Getting Started
 
-1. Clone the repository:
+1. Open the project in Android Studio.
+2. Create your own Supabase project and run [expense_db.sql](supabase/expense_db.sql).
+3. Create `supabase.local.properties` in the project root with your project URL and publishable key.
+4. Sync Gradle, run the app, and register an account.
 
-```bash
-git clone https://github.com/JHAO2401/My-Expense-App.git
-cd My-Expense-App
-```
+See the [detailed setup guide](docs/SETUP.md) for configuration, email settings, and troubleshooting.
 
-2. Open the project in **Android Studio**.
-3. Sync Gradle and run the app on an emulator or device.
+## Testing
 
-> This project is actively developed. Expect frequent updates.
+- Android unit tests: `gradlew.bat :app:testDebugUnitTest`
+- Database checks: run `npm ci` and `npm test` inside `tools/social-db`
+
+UI and artwork documentation is in [docs/branding](docs/branding).
 
 ## License
 
-This project is for personal/educational use.
+This project is for personal and educational use.
