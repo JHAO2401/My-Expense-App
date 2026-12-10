@@ -13,5 +13,6 @@ data class GroupExpense(
     val amount: Double,
     val description: String,
     val date: Long = System.currentTimeMillis(),
-    val splitType: SplitType = SplitType.EQUAL
+    val splitType: SplitType = SplitType.EQUAL,
+    val splitBill: kotlinx.serialization.json.JsonObject? = null
 )

@@ -11,5 +11,12 @@ data class UserNotification(
     val title: String = "",
     val message: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-    val isRead: Boolean = false
+    val isRead: Boolean = false,
+    val actorId: Long? = null,
+    val groupId: Long? = null,
+    val status: String? = null,
+    val billId: String? = null,
+    val isDismissed: Boolean = false,
+    val eventKey: String? = null,
+    val financeDetail: kotlinx.serialization.json.JsonObject? = null
 )

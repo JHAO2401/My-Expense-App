@@ -15,12 +15,9 @@ data class Transaction(
     val type: TransactionType = TransactionType.EXPENSE,
     val note: String? = null,
     val date: Long = System.currentTimeMillis(),
-    val receiptImageUri: String? = null
+    val receiptImageUri: String? = null,
+    val groupExpenseId: Long? = null,
+    val recurringBillId: Long? = null,
+    val splitBill: kotlinx.serialization.json.JsonObject? = null
 )
 
-data class TransactionReportResult(
-    val userId: Long,
-    val reportCount: Int,
-    val accountBlocked: Boolean,
-    val alreadyReported: Boolean
-)

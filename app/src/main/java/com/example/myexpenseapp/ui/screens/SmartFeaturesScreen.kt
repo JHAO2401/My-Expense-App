@@ -1,5 +1,11 @@
 package com.example.myexpenseapp.ui.screens
 
+import com.example.myexpenseapp.ui.components.mooOnBackground
+
+import com.example.myexpenseapp.ui.components.rememberAppFeedback
+import com.example.myexpenseapp.ui.components.rememberFeedbackMessage
+import com.example.myexpenseapp.ui.components.FeedbackTone
+
 import com.example.myexpenseapp.data.preferences.AppSettings
 import com.example.myexpenseapp.data.preferences.tr
 import com.example.myexpenseapp.data.repository.ExpenseRepository
@@ -18,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,18 +34,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.example.myexpenseapp.ui.components.AppAlertDialog as AlertDialog
+import com.example.myexpenseapp.ui.components.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.example.myexpenseapp.ui.components.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.example.myexpenseapp.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +54,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -59,7 +68,6 @@ import com.example.myexpenseapp.ui.theme.ExpenseGreenSoft
 import com.example.myexpenseapp.ui.theme.ExpenseLavender
 import com.example.myexpenseapp.ui.theme.ExpensePurple
 import com.example.myexpenseapp.ui.theme.ExpensePurpleSoft
-import com.example.myexpenseapp.ui.theme.ExpenseRedSoft
 import com.example.myexpenseapp.ui.theme.ExpenseTheme
 import com.example.myexpenseapp.ui.theme.ExpenseYellow
 import com.example.myexpenseapp.ui.theme.ExpenseYellowSoft
@@ -68,48 +76,34 @@ import com.example.myexpenseapp.ui.theme.ExpenseYellowSoft
 fun SmartFeaturesScreen(
     userId: Long = 0,
     onBack: () -> Unit = {},
-    onBottomNavItem: (Int) -> Unit = {},
-    onScan: () -> Unit = {},
     onExpenseInsightsClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     ExpenseTheme {
-        val context = LocalContext.current
-        val repo = remember(context) { ExpenseRepository.getInstance(context) }
-        val scope = rememberCoroutineScope()
-        var autoSplitEnabled by remember(userId) {
-            mutableStateOf(AppSettings.isAutoSplitEnabled(context, userId))
-        }
-        var billReminderEnabled by remember(userId) {
-            mutableStateOf(AppSettings.isBillReminderEnabled(context, userId))
-        }
+        HideFloatingNavigation()
+        val appFeedback = rememberAppFeedback()
 
         var showConverterDialog by remember { mutableStateOf(false) }
         var amountInput by remember { mutableStateOf("") }
         var convertedResult by remember { mutableStateOf<String?>(null) }
-        var converterError by remember { mutableStateOf<String?>(null) }
+        var converterError by rememberFeedbackMessage(FeedbackTone.ERROR)
         var sourceCurrency by remember { mutableStateOf(AppSettings.SUPPORTED_CURRENCIES.first { it.code == "MYR" }) }
         var targetCurrency by remember { mutableStateOf(AppSettings.SUPPORTED_CURRENCIES.first { it.code == "USD" }) }
         var sourceMenuExpanded by remember { mutableStateOf(false) }
         var targetMenuExpanded by remember { mutableStateOf(false) }
 
-        val navItems = listOf(
-            ExpenseNavItem("Home", ExpenseIcon.Home),
-            ExpenseNavItem("Groups", ExpenseIcon.Groups),
-            ExpenseNavItem("Bills", ExpenseIcon.Bills),
-            ExpenseNavItem("Profile", ExpenseIcon.Profile)
-        )
 
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .mooOnBackground()
         ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding(),
-                contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 110.dp),
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 // Top Header Row with Sparkles icon
@@ -122,7 +116,7 @@ fun SmartFeaturesScreen(
                         Text(
                             text = tr("Smart Features", "智能功能"),
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .weight(1f)
@@ -131,115 +125,10 @@ fun SmartFeaturesScreen(
                     }
                 }
 
-                // 2-Column Grid of Feature Cards
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            // Auto Split Card
-                            SmartFeatureCard(
-                                title = tr("Auto Split", "自动AA分账"),
-                                subtitle = tr("Automatically split expenses with your group.", "自动与群组成员分摊费用。"),
-                                icon = ExpenseIcon.Groups,
-                                tint = ExpensePurple,
-                                background = ExpensePurpleSoft,
-                                hasSwitch = true,
-                                switchValue = autoSplitEnabled,
-                                onSwitchToggle = {
-                                    autoSplitEnabled = it
-                                    AppSettings.setAutoSplitEnabled(context, userId, it)
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            // Bill Reminder Card
-                            SmartFeatureCard(
-                                title = tr("Bill Reminder", "账单提醒"),
-                                subtitle = tr("Get notified before due dates.", "到期前接收提醒。"),
-                                icon = ExpenseIcon.Notification,
-                                tint = ExpenseYellow,
-                                background = ExpenseYellowSoft,
-                                hasSwitch = true,
-                                switchValue = billReminderEnabled,
-                                onSwitchToggle = { enabled ->
-                                    billReminderEnabled = enabled
-                                    AppSettings.setBillReminderEnabled(context, userId, enabled)
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) {
-                                            repo.getBillsByUser(userId).forEach { bill ->
-                                                if (enabled && bill.isActive) BillReminderScheduler.schedule(context, bill)
-                                                else BillReminderScheduler.cancel(context, bill.id)
-                                            }
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        // Expense Insights Card
-                        SmartFeatureCard(
-                            title = tr("Expense Insights", "消费分析"),
-                            subtitle = tr("Get smart tips to save more.", "获取智能理财建议。"),
-                            icon = ExpenseIcon.Reports,
-                            tint = ExpenseGreen,
-                            background = ExpenseGreenSoft,
-                            onClick = onExpenseInsightsClick,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                // More Features Section
-                item {
-                    SectionHeader(title = tr("More Features", "更多功能"))
-                }
-
-                item {
-                    ExpenseCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                amountInput = ""
-                                convertedResult = null
-                                converterError = null
-                                showConverterDialog = true
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconBadge(
-                                icon = ExpenseIcon.Language,
-                                background = ExpenseBlueSoft,
-                                tint = ExpenseBlue,
-                                size = 44.dp
-                            )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = tr("Currency Converter", "汇率转换器"),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = tr("Convert expenses to any currency.", "快捷换算多种国际货币。"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            ExpenseIcon(
-                                icon = ExpenseIcon.ChevronRight,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    SmartToolsOptions(onExpenseInsightsClick,onConverter={
+                        amountInput="";convertedResult=null;converterError=null;showConverterDialog=true
+                    })
                 }
             }
 
@@ -247,9 +136,9 @@ fun SmartFeaturesScreen(
             if (showConverterDialog) {
                 AlertDialog(
                     onDismissRequest = { showConverterDialog = false },
-                    title = { Text(tr("Currency Converter", "汇率转换器"), fontWeight = FontWeight.Bold) },
+                    title = { Text(tr("Currency Converter", "汇率转换器"), fontWeight = FontWeight.Medium) },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(modifier = Modifier.weight(1f)) {
                                     Button(onClick = { sourceMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
@@ -257,7 +146,7 @@ fun SmartFeaturesScreen(
                                     }
                                     DropdownMenu(expanded = sourceMenuExpanded, onDismissRequest = { sourceMenuExpanded = false }) {
                                         AppSettings.SUPPORTED_CURRENCIES.filter { AppSettings.hasExchangeRate(it.code) }.forEach { currency ->
-                                            DropdownMenuItem(text = { Text("${currency.flag} ${currency.code} – ${currency.name}") }, onClick = {
+                                            DropdownMenuItem(text = { Text("${currency.flag} ${currency.code} – ${currency.displayName}") }, onClick = {
                                                 sourceCurrency = currency
                                                 sourceMenuExpanded = false
                                                 convertedResult = null
@@ -272,7 +161,7 @@ fun SmartFeaturesScreen(
                                     }
                                     DropdownMenu(expanded = targetMenuExpanded, onDismissRequest = { targetMenuExpanded = false }) {
                                         AppSettings.SUPPORTED_CURRENCIES.filter { AppSettings.hasExchangeRate(it.code) }.forEach { currency ->
-                                            DropdownMenuItem(text = { Text("${currency.flag} ${currency.code} – ${currency.name}") }, onClick = {
+                                            DropdownMenuItem(text = { Text("${currency.flag} ${currency.code} – ${currency.displayName}") }, onClick = {
                                                 targetCurrency = currency
                                                 targetMenuExpanded = false
                                                 convertedResult = null
@@ -291,7 +180,7 @@ fun SmartFeaturesScreen(
                                 label = { Text(tr("Amount", "金额") + " (${sourceCurrency.code})") },
                                 suffix = {
                                     amountInput.toDoubleOrNull()?.let(::compactMagnitudeLabel)?.let { suffix ->
-                                        Text(suffix, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        Text(suffix, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
                                     }
                                 },
                                 singleLine = true,
@@ -300,20 +189,7 @@ fun SmartFeaturesScreen(
                                 shape = RoundedCornerShape(12.dp)
                             )
 
-                            if (converterError != null) {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = ExpenseRedSoft
-                                ) {
-                                    Text(
-                                        text = converterError.orEmpty(),
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.padding(8.dp)
-                                    )
-                                }
-                            }
+
 
                             if (convertedResult != null) {
                                 Surface(
@@ -324,7 +200,7 @@ fun SmartFeaturesScreen(
                                     Column(modifier = Modifier.padding(12.dp)) {
                                         Text(
                                             tr("Converted value", "换算结果"),
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.Medium,
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -332,7 +208,7 @@ fun SmartFeaturesScreen(
                                         Text(
                                             convertedResult.orEmpty(),
                                             style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
@@ -351,35 +227,23 @@ fun SmartFeaturesScreen(
                                 val amountInMyr = AppSettings.convertToBaseCurrency(amount, sourceCurrency.code)
                                 val convertedAmount = AppSettings.convertFromBaseCurrency(amountInMyr, targetCurrency.code)
                                 convertedResult = "${formatCompactCurrencyAmount(amount, sourceCurrency.code)} → ${formatCompactCurrencyAmount(convertedAmount, targetCurrency.code)}"
+                                appFeedback.success(tr("Conversion complete", "换算完成"))
                                 converterError = null
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = ExpensePurple)
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {
                             Text(tr("Convert", "换算"))
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { showConverterDialog = false }) {
+                        com.example.myexpenseapp.ui.components.OutlinedButton(onClick = { showConverterDialog = false }) {
                             Text(tr("Close", "关闭"))
                         }
                     }
                 )
             }
 
-            // Bottom Nav Bar
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-            ) {
-                ExpenseBottomBar(
-                    items = navItems,
-                    selectedIndex = 3,
-                    onItemClick = onBottomNavItem,
-                    onCenterClick = onScan,
-                    centerLabel = "Scan"
-                )
-            }
+
         }
     }
 }
@@ -411,54 +275,32 @@ private fun formatCompactCurrencyAmount(amount: Double, currencyCode: String): S
 }
 
 @Composable
-private fun SmartFeatureCard(
-    title: String,
-    subtitle: String,
-    icon: ExpenseIcon,
-    tint: Color,
-    background: Color,
-    hasSwitch: Boolean = false,
-    switchValue: Boolean = false,
-    onSwitchToggle: ((Boolean) -> Unit)? = null,
-    onClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
-) {
-    ExpenseCard(
-        modifier = modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconBadge(icon = icon, background = background, tint = tint, size = 44.dp)
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
-                modifier = Modifier.height(36.dp)
-            )
+internal fun SmartToolsOptions(onInsights:()->Unit,onConverter:()->Unit) {
+    Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        SmartFeatureCard(tr("Expense Insights","消费分析"),tr("Review spending by category","按分类查看消费"),
+            ExpenseIcon.Reports,ExpenseGreen,ExpenseGreenSoft,onInsights,"smart-insights")
+        SmartFeatureCard(tr("Currency Converter","汇率转换器"),tr("Calculate an amount in another currency","换算不同货币的金额"),
+            ExpenseIcon.Language,ExpenseBlue,ExpenseBlueSoft,onConverter,"smart-converter")
+    }
+}
 
-            if (hasSwitch) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Switch(
-                    checked = switchValue,
-                    onCheckedChange = { onSwitchToggle?.invoke(it) },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = ExpensePurple
-                    )
-                )
+@Composable
+private fun SmartFeatureCard(title:String,subtitle:String,icon:ExpenseIcon,tint:Color,background:Color,
+    onClick:()->Unit,tag:String) {
+    val large=LocalDensity.current.fontScale>1.3f
+    val titleLines=if(large)2 else 1
+    val bodyLines=if(large)3 else 2
+    val cardHeight=with(LocalDensity.current) {MaterialTheme.typography.titleMedium.lineHeight.toDp()*titleLines+
+        MaterialTheme.typography.bodySmall.lineHeight.toDp()*bodyLines}+36.dp
+    ExpenseCard(Modifier.fillMaxWidth().clickable(onClick=onClick).testTag(tag)) {
+        Row(Modifier.fillMaxWidth().height(cardHeight.coerceAtLeast(96.dp)).padding(16.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            IconBadge(icon=icon,background=background,tint=tint,size=44.dp)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text(title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium,minLines=titleLines,maxLines=titleLines,overflow=TextOverflow.Ellipsis)
+                Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,minLines=bodyLines,maxLines=bodyLines,overflow=TextOverflow.Ellipsis)
             }
+            ExpenseIcon(ExpenseIcon.ChevronRight,modifier=Modifier.size(20.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

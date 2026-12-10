@@ -31,5 +31,11 @@ google-services.json
 secrets.properties
 *.properties
 
+# Local PostgreSQL validation dependencies
+tools/social-db/node_modules/
+
+# Generated launch review screenshots
+/tmp/moo-on-launch/
+
 # OS
 Thumbs.db

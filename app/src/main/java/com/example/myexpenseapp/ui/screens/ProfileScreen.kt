@@ -1,11 +1,14 @@
 package com.example.myexpenseapp.ui.screens
 
+import com.example.myexpenseapp.ui.components.mooOnBackground
+
+import com.example.myexpenseapp.ui.components.rememberAppFeedback
+import com.example.myexpenseapp.ui.components.rememberFeedbackMessage
+import com.example.myexpenseapp.ui.components.FeedbackTone
+
 import com.example.myexpenseapp.data.preferences.tr
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
-import android.os.Build
-import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -43,25 +46,33 @@ import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.QrCode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.example.myexpenseapp.ui.components.AppAlertDialog as AlertDialog
+import com.example.myexpenseapp.ui.components.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.example.myexpenseapp.ui.components.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.example.myexpenseapp.ui.components.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.example.myexpenseapp.ui.components.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import com.example.myexpenseapp.ui.components.RemoteContent
+import com.example.myexpenseapp.ui.components.RemoteCardSkeleton
+import com.example.myexpenseapp.ui.components.LocalMediaContentState
+import com.example.myexpenseapp.ui.components.RemoteLoadEffect
+import com.example.myexpenseapp.ui.components.rememberRemoteContentState
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,10 +91,10 @@ import com.example.myexpenseapp.ui.components.WalletCardMedia
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myexpenseapp.data.entity.AppUser
-import com.example.myexpenseapp.data.entity.UserRole
 import com.example.myexpenseapp.data.preferences.AppSettings
 import com.example.myexpenseapp.data.preferences.ThemeMode
 import com.example.myexpenseapp.data.repository.ExpenseRepository
@@ -92,7 +103,6 @@ import com.example.myexpenseapp.ui.theme.ExpenseBlueSoft
 import com.example.myexpenseapp.ui.theme.ExpenseGreen
 import com.example.myexpenseapp.ui.theme.ExpenseGreenSoft
 import com.example.myexpenseapp.ui.theme.ExpensePurple
-import com.example.myexpenseapp.ui.theme.ExpensePurpleDark
 import com.example.myexpenseapp.ui.theme.ExpensePurpleSoft
 import com.example.myexpenseapp.ui.theme.ExpenseRed
 import com.example.myexpenseapp.ui.theme.ExpenseRedSoft
@@ -107,6 +117,8 @@ fun ProfileScreen(
     onBack: () -> Unit = {},
     onBottomNavItem: (Int) -> Unit = {},
     onScan: () -> Unit = {},
+    onScanQr: () -> Unit = {},
+    onReceiptCodeScan: (() -> Unit)? = null,
     onSmartFeatures: () -> Unit = {},
     onFinanceManagement: () -> Unit = {},
     onUserUpdated: (AppUser) -> Unit = {},
@@ -117,27 +129,35 @@ fun ProfileScreen(
         val context = LocalContext.current
         val repo = remember(context) { ExpenseRepository.getInstance(context) }
         val scope = rememberCoroutineScope()
+    val appFeedback = rememberAppFeedback()
 
         var monthlySpending by remember(user.id) { mutableStateOf(0.0) }
         var totalMoney by remember(user.id) { mutableStateOf(0.0) }
-        var showTotalMoney by remember(user.id) { mutableStateOf(false) }
+        var showTotalMoney by remember(user.id) { mutableStateOf(true) }
         var hideMoney by remember(user.id) { mutableStateOf(false) }
         var showPasswordDialog by remember { mutableStateOf(false) }
+        var showDeleteAccount by remember {mutableStateOf(false)}
+        if(showDeleteAccount)DeleteAccountDialog(user,onDismiss={showDeleteAccount=false},
+            onDeleted={showDeleteAccount=false;onLogout()},onDelete={email->
+                com.example.myexpenseapp.data.remote.AccountDeletionRepository.delete(context,user,email)
+            })
         var showCurrencyDialog by remember { mutableStateOf(false) }
         var showThemeDialog by remember { mutableStateOf(false) }
         var showLanguageDialog by remember { mutableStateOf(false) }
         var showAvatarDialog by remember { mutableStateOf(false) }
         var showPresetAvatarDialog by remember { mutableStateOf(false) }
         var showRenameDialog by remember { mutableStateOf(false) }
+        var showMyQrDialog by remember { mutableStateOf(false) }
+        if (showMyQrDialog) MyFriendQrDialog(user, onClose = { showMyQrDialog = false })
         var renameName by remember(user.id) { mutableStateOf(user.name) }
-        var renameError by remember { mutableStateOf<String?>(null) }
+        var renameError by rememberFeedbackMessage(FeedbackTone.ERROR)
         var isSavingName by remember { mutableStateOf(false) }
 
         var oldPasswordInput by remember { mutableStateOf("") }
         var newPasswordInput by remember { mutableStateOf("") }
         var confirmNewPasswordInput by remember { mutableStateOf("") }
-        var passwordError by remember { mutableStateOf<String?>(null) }
-        var passwordSuccess by remember { mutableStateOf<String?>(null) }
+        var passwordError by rememberFeedbackMessage(FeedbackTone.ERROR)
+        var passwordSuccess by rememberFeedbackMessage(FeedbackTone.SUCCESS)
 
         var showAboutDialog by remember { mutableStateOf(false) }
 
@@ -153,15 +173,36 @@ fun ProfileScreen(
         val avatarMediaPath = remember(user.id, avatarTick) { AppSettings.getUserAvatarPath(context, user.id) }
         val avatarMediaMime = remember(user.id, avatarTick) { AppSettings.getUserAvatarMimeType(context, user.id) }
 
+        var avatarError by rememberFeedbackMessage(FeedbackTone.ERROR)
+        var isSavingAvatar by remember { mutableStateOf(false) }
+        fun updateAvatar(action: suspend () -> Unit) {
+            if (isSavingAvatar) return
+            AppSettings.mediaSyncError = null
+            isSavingAvatar = true
+            showAvatarDialog = false
+            showPresetAvatarDialog = false
+            scope.launch {
+                avatarError = null
+                try {
+                    action()
+                    appFeedback.success(tr("Profile photo updated", "头像已更新"))
+                    showAvatarDialog = false
+                    showPresetAvatarDialog = false
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) {
+                    avatarError = tr("Could not sync your photo. Check your connection and try again.", "头像未能同步，请检查网络后重试。")
+                } finally { isSavingAvatar = false }
+            }
+        }
+
         // Camera Launcher for Profile Photo
         val cameraLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.TakePicturePreview()
         ) { bitmap: Bitmap? ->
-            if (bitmap != null) {
+            if (bitmap != null) updateAvatar {
                 AppSettings.saveUserAvatarBitmap(context, user.id, bitmap)
                 avatarBitmap = bitmap
                 avatarPreset = null
-                showAvatarDialog = false
             }
         }
 
@@ -170,39 +211,33 @@ fun ProfileScreen(
             contract = ActivityResultContracts.OpenDocument()
         ) { uri: Uri? ->
             if (uri != null) {
-                runCatching {
+                updateAvatar {
                     runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                     AppSettings.saveUserAvatarMedia(context, user.id, uri, context.contentResolver.getType(uri))
-                    avatarBitmap = null
+                    avatarBitmap = AppSettings.loadBitmap(AppSettings.getUserAvatarPath(context, user.id))
                     avatarPreset = null
-                    showAvatarDialog = false
                 }
             }
         }
 
-        LaunchedEffect(user.id) {
-            launch {
-                runCatching {
+        val loadState = rememberRemoteContentState(user.id)
+        val mediaState = LocalMediaContentState.current
+        RemoteLoadEffect(loadState) {
+            loadState.load(
+                fetch = {
                     withContext(Dispatchers.IO) {
-                        repo.getTotalExpense(user.id, 0L, System.currentTimeMillis())
+                        coroutineScope {
+                            val spending = async { repo.getTotalExpense(user.id, 0L, System.currentTimeMillis()) }
+                            val balance = async { repo.getWalletsByUser(user.id).sumOf { it.balance }.coerceAtLeast(0.0) }
+                            spending.await() to balance.await()
+                        }
                     }
-                }.onSuccess { monthlySpending = it }
-            }
-            launch {
-                runCatching {
-                    withContext(Dispatchers.IO) {
-                        repo.getWalletsByUser(user.id).sumOf { it.balance }.coerceAtLeast(0.0)
-                    }
-                }.onSuccess { totalMoney = it }
-            }
+                },
+                publish = { (spending, balance) -> monthlySpending = spending; totalMoney = balance }
+            )
         }
 
-        val navItems = if (user.role == UserRole.ADMIN) listOf(
-            ExpenseNavItem("Dashboard", ExpenseIcon.Dashboard),
-            ExpenseNavItem("Users", ExpenseIcon.Users),
-            ExpenseNavItem("Reports", ExpenseIcon.Reports),
-            ExpenseNavItem("Profile", ExpenseIcon.Profile)
-        ) else listOf(
+        val navItems = listOf(
             ExpenseNavItem("Home", ExpenseIcon.Home),
             ExpenseNavItem("Groups", ExpenseIcon.Groups),
             ExpenseNavItem("Bills", ExpenseIcon.Bills),
@@ -212,14 +247,14 @@ fun ProfileScreen(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .mooOnBackground()
         ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding(),
                 contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 110.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Top Header Row
                 item {
@@ -231,7 +266,7 @@ fun ProfileScreen(
                         Text(
                             text = tr("Account & Settings", "账户与设置"),
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier
                                 .weight(1f)
@@ -242,239 +277,107 @@ fun ProfileScreen(
 
                 // Interactive User Profile Card (Changeable Avatar + Name + Email)
                 item {
+                    RemoteContent(mediaState ?: loadState, compact = true, loading = { RemoteCardSkeleton(156.dp, avatar = true) }) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(
-                            modifier = Modifier.padding(18.dp),
+                            modifier = Modifier.padding(20.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Avatar with interactive camera badge
-                            Box(
-                                modifier = Modifier
-                                    .size(76.dp)
-                                    .clickable { showAvatarDialog = true }
-                            ) {
-                                Surface(
-                                    modifier = Modifier.fillMaxSize(),
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    border = androidx.compose.foundation.BorderStroke(2.dp, ExpensePurple)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        when {
-                                            avatarMediaMime == "image/gif" && avatarMediaPath != null -> {
-                                                WalletCardMedia(avatarMediaPath, avatarMediaMime, Modifier.fillMaxSize().clip(CircleShape))
-                                            }
-                                            avatarBitmap != null -> {
-                                                Image(
-                                                    bitmap = avatarBitmap!!.asImageBitmap(),
-                                                    contentDescription = "Avatar",
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .clip(CircleShape),
-                                                    contentScale = ContentScale.Crop
-                                                )
-                                            }
-                                            avatarPreset != null -> {
-                                                Text(
-                                                    text = avatarPreset!!,
-                                                    fontSize = 34.sp
-                                                )
-                                            }
-                                            else -> {
-                                                Text(
-                                                    text = user.name.take(1).uppercase().ifBlank { "U" },
-                                                    style = MaterialTheme.typography.headlineMedium,
-                                                    fontWeight = FontWeight.Black,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                        }
+                            com.example.myexpenseapp.ui.components.MooOnAvatarFrame(onClick={showAvatarDialog=true}) {
+                                when {
+                                    avatarMediaMime == "image/gif" && avatarMediaPath != null -> {
+                                        WalletCardMedia(avatarMediaPath, avatarMediaMime, Modifier.fillMaxSize().clip(CircleShape))
                                     }
-                                }
-
-                                // Camera action badge on corner of avatar
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .align(Alignment.BottomEnd)
-                                        .background(ExpensePurple, CircleShape)
-                                        .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.PhotoCamera,
-                                        contentDescription = "Change photo",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
-                                    )
+                                    avatarBitmap != null -> {
+                                        Image(
+                                            bitmap = avatarBitmap!!.asImageBitmap(),
+                                            contentDescription = tr("Avatar","头像"),
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(CircleShape),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
+                                    avatarPreset != null -> {
+                                        com.example.myexpenseapp.ui.components.MooOnAvatarPreset(avatarPreset!!)
+                                    }
+                                    else -> {
+                                        Text(
+                                            text = user.name.take(1).uppercase().ifBlank { "U" },
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
 
                             Spacer(modifier = Modifier.width(16.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = user.name.ifBlank { "User" },
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            renameName = user.name
-                                            renameError = null
-                                            showRenameDialog = true
-                                        },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Edit,
-                                            contentDescription = tr("Edit name", "修改姓名"),
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
+                                Text(user.name.ifBlank { "User" }, style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.height(3.dp))
+                                Text(user.email, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.height(6.dp))
+                                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                    Text(tr("✓ Verified Member", "✓ 验证会员"), style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = user.email,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = ExpenseGreen.copy(alpha = 0.12f)
-                                ) {
-                                    Text(
-                                        text = tr("✓ Verified Member", "✓ 验证会员"),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ExpenseGreen,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                IconButton(onClick = {
+                                    renameName = user.name; renameError = null; showRenameDialog = true
+                                }, modifier = Modifier.size(40.dp)) {
+                                    Icon(Icons.Outlined.Edit, tr("Edit name", "修改姓名"), Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.primary)
+                                }
+                                IconButton(onClick = { showMyQrDialog = true },
+                                    modifier = Modifier.size(40.dp).testTag("profile-my-qr")) {
+                                    Icon(Icons.Outlined.QrCode, tr("My QR", "我的二维码"), Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
                     }
                 }
 
-                if (passwordSuccess != null) {
-                    item {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = ExpenseGreenSoft,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, ExpenseGreen)
-                        ) {
-                            Text(
-                                text = passwordSuccess.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1B5E20),
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
                 }
+
+                
 
                 // Monthly Summary Card (Uses Selected Currency!)
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(Brush.linearGradient(listOf(Color(0xFF5267E8), Color(0xFF1C315F))))
-                            .clickable { showTotalMoney = !showTotalMoney }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = tr(if (showTotalMoney) "Total money" else "Total spending", if (showTotalMoney) "总余额" else "总支出"),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White.copy(alpha = 0.88f)
-                                    )
-                                    IconButton(onClick = { hideMoney = !hideMoney }, modifier = Modifier.size(30.dp)) {
-                                        Icon(
-                                            imageVector = if (hideMoney) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                            contentDescription = if (hideMoney) "Show amounts" else "Hide amounts",
-                                            tint = Color.White.copy(alpha = 0.9f),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = if (hideMoney) "${if (showTotalMoney) "" else "−"}${AppSettings.currentCurrency.symbol} ****" else if (showTotalMoney) AppSettings.formatAmount(totalMoney) else "−${AppSettings.formatAmount(monthlySpending)}",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (showTotalMoney) Color.White else Color(0xFFFF8A8A)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "${if (showTotalMoney) tr("Tap to view spending", "点击查看总支出") else tr("Tap to view total money", "点击查看总余额")} · ${AppSettings.currentCurrency.code}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.76f)
-                                )
-                            }
-                            val spendingBars = listOf(44.dp, 36.dp, 30.dp, 22.dp, 28.dp, 18.dp)
-                            val balanceBars = listOf(18.dp, 22.dp, 28.dp, 30.dp, 36.dp, 44.dp)
-                            val barColor by animateColorAsState(
-                                targetValue = if (showTotalMoney) Color(0xFF72F0B2) else Color(0xFFFF8A8A),
-                                animationSpec = tween(450),
-                                label = "summaryBarsColor"
-                            )
-                            Row(
-                                modifier = Modifier.height(50.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                (if (showTotalMoney) balanceBars else spendingBars).forEachIndexed { index, barHeight ->
-                                    val animatedHeight by animateDpAsState(
-                                        targetValue = barHeight,
-                                        animationSpec = tween(durationMillis = 550),
-                                        label = "summaryBar$index"
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .width(7.dp)
-                                            .height(animatedHeight)
-                                            .background(barColor, RoundedCornerShape(50))
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    RemoteContent(loadState, compact = true, loading = { RemoteCardSkeleton(profileSummaryHeight()) }) {
+                    ProfileMoneySummary(totalMoney, monthlySpending, showTotalMoney, hideMoney,
+                        onBalance = { showTotalMoney = it }, onVisibility = { hideMoney = !hideMoney })
+                }
+
                 }
 
                 // Settings Group: App Preferences
                 item {
                     Text(
-                        text = tr("PREFERENCES", "偏好设置"),
+                        text = tr("Preferences", "偏好设置"),
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 1.sp
+                        letterSpacing = 0.sp
                     )
                 }
 
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(8.dp)) {
                         // Currency Switcher
                         SettingsRowItem(
                             title = tr("Currency", "货币"),
@@ -488,13 +391,9 @@ fun ProfileScreen(
                         // Theme Mode Switcher
                         SettingsRowItem(
                             title = tr("Theme", "主题"),
-                            trailingText = when (AppSettings.currentThemeMode) {
-                                ThemeMode.SYSTEM -> tr("Follow System", "跟随系统")
-                                ThemeMode.LIGHT -> tr("☀️ Light", "☀️ 浅色")
-                                ThemeMode.DARK -> tr("🌙 Dark", "🌙 深色")
-                            },
+                            trailingText = if(AppSettings.currentThemeMode==ThemeMode.SYSTEM)tr("Follow system","跟随系统") else AppSettings.currentAppearanceStyle.label,
                             icon = ExpenseIcon.Settings,
-                            tint = ExpensePurple,
+                            tint = MaterialTheme.colorScheme.primary,
                             background = ExpensePurpleSoft,
                             onClick = { showThemeDialog = true }
                         )
@@ -514,36 +413,34 @@ fun ProfileScreen(
                 // Settings Group: Security & Features
                 item {
                     Text(
-                        text = tr("SECURITY & TOOLS", "安全与工具"),
+                        text = tr("Security & tools", "安全与工具"),
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 1.sp
+                        letterSpacing = 0.sp
                     )
                 }
 
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (user.role != UserRole.ADMIN) {
-                            SettingsRowItem(
-                                title = tr("Wallets, records & goals", "钱包、收支与目标管理"),
-                                icon = ExpenseIcon.Wallet,
-                                tint = ExpenseGreen,
-                                background = ExpenseGreenSoft,
-                                onClick = onFinanceManagement
-                            )
-                        }
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(8.dp)) {
+                        SettingsRowItem(
+                            title = tr("Records, categories & goals", "收支、分类与目标管理"),
+                            icon = ExpenseIcon.Receipt,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            background = ExpenseGreenSoft,
+                            onClick = onFinanceManagement
+                        )
                         SettingsRowItem(
                             title = tr("Smart Tools", "智能工具"),
                             icon = ExpenseIcon.Sparkles,
-                            tint = ExpensePurple,
+                            tint = MaterialTheme.colorScheme.primary,
                             background = ExpensePurpleSoft,
                             onClick = onSmartFeatures
                         )
                         SettingsRowItem(
                             title = tr("Change Password", "修改密码"),
                             icon = ExpenseIcon.Lock,
-                            tint = ExpensePurple,
+                            tint = MaterialTheme.colorScheme.primary,
                             background = ExpensePurpleSoft,
                             onClick = {
                                 oldPasswordInput = ""
@@ -561,9 +458,14 @@ fun ProfileScreen(
                             onClick = { showAboutDialog = true }
                         )
                         SettingsRowItem(
+                            title = tr("Delete Account","删除账号"),
+                            icon=ExpenseIcon.Delete,tint=ExpenseRed,background=ExpenseRedSoft,isDestructive=true,
+                            onClick={showDeleteAccount=true}
+                        )
+                        SettingsRowItem(
                             title = tr("Log Out", "退出登录"),
                             icon = ExpenseIcon.Logout,
-                            tint = ExpenseRed,
+                            tint = MaterialTheme.colorScheme.error,
                             background = ExpenseRedSoft,
                             isDestructive = true,
                             onClick = onLogout
@@ -572,11 +474,25 @@ fun ProfileScreen(
                 }
             }
 
+            if (isSavingAvatar) {
+                AlertDialog(
+                    onDismissRequest = {},
+                    title = { Text(tr("Saving photo…", "正在保存头像…")) },
+                    text = {Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        com.example.myexpenseapp.ui.components.MooOnLoadingAnimation(Modifier.fillMaxWidth(.8f))
+                        Text(tr("Uploading and syncing your photo.", "正在上传并同步头像。"))
+                    }},
+                    confirmButton = null,
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false,dismissOnBackPress=false,dismissOnClickOutside=false)
+                )
+            }
+            
+
             // Avatar Options Dialog (Camera, Gallery, Presets, Clear)
             if (showAvatarDialog) {
                 AlertDialog(
                     onDismissRequest = { showAvatarDialog = false },
-                    title = { Text(tr("Profile Avatar", "个人头像"), fontWeight = FontWeight.Bold) },
+                    title = { Text(tr("Profile Avatar", "个人头像"), fontWeight = FontWeight.Medium) },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             AvatarOptionRow(
@@ -603,23 +519,24 @@ fun ProfileScreen(
                                     showPresetAvatarDialog = true
                                 }
                             )
-                            if (avatarBitmap != null || avatarPreset != null) {
+                            if (avatarMediaPath != null || avatarBitmap != null || avatarPreset != null) {
                                 AvatarOptionRow(
                                     icon = Icons.Outlined.Delete,
                                     title = tr("Remove Avatar", "移除头像"),
-                                    tint = ExpenseRed,
+                                    tint = MaterialTheme.colorScheme.error,
                                     onClick = {
-                                        AppSettings.clearUserAvatar(context, user.id)
-                                        avatarBitmap = null
-                                        avatarPreset = null
-                                        showAvatarDialog = false
+                                        updateAvatar {
+                                            AppSettings.clearUserAvatar(context, user.id)
+                                            avatarBitmap = null
+                                            avatarPreset = null
+                                        }
                                     }
                                 )
                             }
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = { showAvatarDialog = false }) {
+                        com.example.myexpenseapp.ui.components.Button(onClick = { showAvatarDialog = false }) {
                             Text(tr("Cancel", "取消"))
                         }
                     }
@@ -630,7 +547,7 @@ fun ProfileScreen(
             if (showPresetAvatarDialog) {
                 AlertDialog(
                     onDismissRequest = { showPresetAvatarDialog = false },
-                    title = { Text(tr("Choose a Character", "选择卡通角色"), fontWeight = FontWeight.Bold) },
+                    title = { Text(tr("Choose a Character", "选择卡通角色"), fontWeight = FontWeight.Medium) },
                     text = {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(4),
@@ -645,10 +562,11 @@ fun ProfileScreen(
                                     modifier = Modifier
                                         .size(54.dp)
                                         .clickable {
-                                            AppSettings.setUserAvatarPreset(context, user.id, emoji)
-                                            avatarPreset = emoji
-                                            avatarBitmap = null
-                                            showPresetAvatarDialog = false
+                                            updateAvatar {
+                                                AppSettings.setUserAvatarPreset(context, user.id, emoji)
+                                                avatarPreset = emoji
+                                                avatarBitmap = null
+                                            }
                                         },
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -665,148 +583,25 @@ fun ProfileScreen(
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = { showPresetAvatarDialog = false }) {
+                        com.example.myexpenseapp.ui.components.Button(onClick = { showPresetAvatarDialog = false }) {
                             Text(tr("Close", "关闭"))
                         }
                     }
                 )
             }
 
-            // Currency Picker Dialog
-            if (showCurrencyDialog) {
-                AlertDialog(
-                    onDismissRequest = { showCurrencyDialog = false },
-                    title = { Text(tr("Select Currency", "选择货币"), fontWeight = FontWeight.Bold) },
-                    text = {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(320.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (AppSettings.exchangeRatesDate == null) {
-                                Text(
-                                    text = tr("Exchange rates loading or unavailable", "汇率加载中或暂不可用"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            } else {
-                                Text(
-                                    text = tr("Reference rates: ${AppSettings.exchangeRatesDate}", "参考汇率日期：${AppSettings.exchangeRatesDate}"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                            AppSettings.SUPPORTED_CURRENCIES.forEach { curr ->
-                                val isSelected = AppSettings.currentCurrency.code == curr.code
-                                val rateAvailable = AppSettings.hasExchangeRate(curr.code)
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable(enabled = rateAvailable) {
-                                            AppSettings.setCurrency(context, curr.code)
-                                            showCurrencyDialog = false
-                                        },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = when {
-                                        isSelected -> MaterialTheme.colorScheme.primaryContainer
-                                        !rateAvailable -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                        else -> Color.Transparent
-                                    }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(curr.flag, fontSize = 22.sp)
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "${curr.code} (${curr.symbol})",
-                                                fontWeight = FontWeight.Bold,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = if (rateAvailable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text(
-                                                text = curr.name,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        if (isSelected) {
-                                            Icon(
-                                                Icons.Outlined.Check,
-                                                contentDescription = "Selected",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showCurrencyDialog = false }) {
-                            Text(tr("Done", "完成"))
-                        }
-                    }
-                )
-            }
+            if (showCurrencyDialog) MooOnCurrencyDialog(
+                onDismiss={showCurrencyDialog=false},
+                onSelected={currency->AppSettings.setCurrency(context,currency.code);showCurrencyDialog=false}
+            )
 
-            // Theme Picker Dialog
-            if (showThemeDialog) {
-                AlertDialog(
-                    onDismissRequest = { showThemeDialog = false },
-                    title = { Text(tr("Appearance & Theme", "外观与主题"), fontWeight = FontWeight.Bold) },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ThemeOptionRow(
-                                title = tr("☀️ Light Mode", "☀️ 浅色模式"),
-                                subtitle = tr("Clean, crisp light background", "清爽明亮界面"),
-                                selected = AppSettings.currentThemeMode == ThemeMode.LIGHT,
-                                onClick = {
-                                    AppSettings.setThemeMode(context, ThemeMode.LIGHT)
-                                    showThemeDialog = false
-                                }
-                            )
-                            ThemeOptionRow(
-                                title = tr("🌙 Dark Mode", "🌙 深色模式"),
-                                subtitle = tr("Deep slate obsidian background, easy on the eyes", "护眼暗色界面"),
-                                selected = AppSettings.currentThemeMode == ThemeMode.DARK,
-                                onClick = {
-                                    AppSettings.setThemeMode(context, ThemeMode.DARK)
-                                    showThemeDialog = false
-                                }
-                            )
-                            ThemeOptionRow(
-                                title = tr("⚙️ Follow System", "⚙️ 跟随系统"),
-                                subtitle = tr("Matches your Android device system setting", "自动匹配系统样式"),
-                                selected = AppSettings.currentThemeMode == ThemeMode.SYSTEM,
-                                onClick = {
-                                    AppSettings.setThemeMode(context, ThemeMode.SYSTEM)
-                                    showThemeDialog = false
-                                }
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showThemeDialog = false }) {
-                            Text(tr("Done", "完成"))
-                        }
-                    }
-                )
-            }
+            if (showThemeDialog) MooOnAppearanceDialog {showThemeDialog=false}
 
             // Language Picker Dialog
             if (showLanguageDialog) {
                 AlertDialog(
                     onDismissRequest = { showLanguageDialog = false },
-                    title = { Text(tr("Select Language", "选择语言"), fontWeight = FontWeight.Bold) },
+                    title = { Text(tr("Select Language", "选择语言"), fontWeight = FontWeight.Medium) },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             AppSettings.SUPPORTED_LANGUAGES.forEach { lang ->
@@ -820,23 +615,23 @@ fun ProfileScreen(
                                             showLanguageDialog = false
                                         },
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = lang.name,
+                                            text = com.example.myexpenseapp.data.entity.languageOptionName(lang.code,AppSettings.currentLanguage),
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Spacer(modifier = Modifier.weight(1f))
                                         if (isSelected) {
                                             Icon(
                                                 Icons.Outlined.Check,
-                                                contentDescription = "Selected",
+                                                contentDescription = tr("Selected","已选择"),
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(20.dp)
                                             )
@@ -847,7 +642,7 @@ fun ProfileScreen(
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = { showLanguageDialog = false }) {
+                        com.example.myexpenseapp.ui.components.Button(onClick = { showLanguageDialog = false }) {
                             Text(tr("Done", "完成"))
                         }
                     }
@@ -857,9 +652,9 @@ fun ProfileScreen(
             if (showRenameDialog) {
                 AlertDialog(
                     onDismissRequest = { if (!isSavingName) showRenameDialog = false },
-                    title = { Text(tr("Edit name", "修改姓名"), fontWeight = FontWeight.Bold) },
+                    title = { Text(tr("Edit name", "修改姓名"), fontWeight = FontWeight.Medium) },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedTextField(
                                 value = renameName,
                                 onValueChange = {
@@ -871,9 +666,7 @@ fun ProfileScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp)
                             )
-                            renameError?.let { message ->
-                                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                            }
+                            
                         }
                     },
                     confirmButton = {
@@ -891,6 +684,7 @@ fun ProfileScreen(
                                                 repo.updateUserProfile(user.id, updatedName)
                                             }
                                             if (!saved) throw IllegalStateException("Profile update did not take effect")
+                                            appFeedback.success(tr("Name saved", "姓名已保存"))
                                             onUserUpdated(user.copy(name = updatedName))
                                             showRenameDialog = false
                                         } catch (_: Exception) {
@@ -906,7 +700,7 @@ fun ProfileScreen(
                         }
                     },
                     dismissButton = {
-                        TextButton(
+                        com.example.myexpenseapp.ui.components.OutlinedButton(
                             enabled = !isSavingName,
                             onClick = { showRenameDialog = false }
                         ) { Text(tr("Cancel", "取消")) }
@@ -917,11 +711,26 @@ fun ProfileScreen(
             // Change Password Dialog (With Strength Check and DB Update!)
             if (showPasswordDialog) {
                 val newPasswordCheck = remember(newPasswordInput) { evaluatePassword(newPasswordInput) }
+                var currentPasswordVisible by remember { mutableStateOf(false) }
+                var newPasswordVisible by remember { mutableStateOf(false) }
+                var confirmPasswordVisible by remember { mutableStateOf(false) }
                 AlertDialog(
                     onDismissRequest = { showPasswordDialog = false },
-                    title = { Text(tr("Change Password", "修改密码"), fontWeight = FontWeight.Bold) },
+                    title = {
+                        Text(
+                            tr("Change Password", "修改密码"),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 440.dp)
+                                ,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             OutlinedTextField(
                                 value = oldPasswordInput,
                                 onValueChange = {
@@ -930,7 +739,20 @@ fun ProfileScreen(
                                 },
                                 label = { Text(tr("Current Password", "当前密码")) },
                                 singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
+                                textStyle = MaterialTheme.typography.bodyLarge,
+                                visualTransformation = if (currentPasswordVisible) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                trailingIcon = {
+                                    IconButton(onClick = { currentPasswordVisible = !currentPasswordVisible }) {
+                                        Icon(
+                                            imageVector = if (currentPasswordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = tr("Toggle current password visibility", "切换当前密码可见性")
+                                        )
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp)
                             )
@@ -942,46 +764,41 @@ fun ProfileScreen(
                                 },
                                 label = { Text(tr("New Password", "新密码")) },
                                 singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
+                                textStyle = MaterialTheme.typography.bodyLarge,
+                                visualTransformation = if (newPasswordVisible) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                trailingIcon = {
+                                    IconButton(onClick = { newPasswordVisible = !newPasswordVisible }) {
+                                        Icon(
+                                            imageVector = if (newPasswordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = tr("Toggle new password visibility", "切换新密码可见性")
+                                        )
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp)
                             )
                             if (newPasswordInput.isNotEmpty()) {
                                 Text(
-                                    text = "${tr("Strength:", "密码强度:")} ${newPasswordCheck.level.label}",
+                                    text = "${tr("Strength:", "密码强度:")} ${tr(newPasswordCheck.level.label, when (newPasswordCheck.level) {
+                                        PasswordStrengthLevel.EMPTY -> ""
+                                        PasswordStrengthLevel.LOW -> "较弱"
+                                        PasswordStrengthLevel.MEDIUM -> "中等"
+                                        PasswordStrengthLevel.STRONG -> "强"
+                                    })}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = newPasswordCheck.level.color
+                                    fontWeight = FontWeight.Medium,
+                                    color = when (newPasswordCheck.level) {
+                                        PasswordStrengthLevel.LOW -> MaterialTheme.colorScheme.error
+                                        PasswordStrengthLevel.EMPTY, PasswordStrengthLevel.MEDIUM -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        PasswordStrengthLevel.STRONG -> MaterialTheme.colorScheme.tertiary
+                                    }
                                 )
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                listOf(
-                                    tr("At least 8 characters", "至少 8 个字符") to newPasswordCheck.hasMinLength,
-                                    tr("At least 1 uppercase letter (A-Z)", "至少 1 个大写字母 (A-Z)") to newPasswordCheck.hasUppercase,
-                                    tr("At least 1 number (0-9)", "至少 1 个数字 (0-9)") to newPasswordCheck.hasDigit,
-                                    tr("At least 1 special character (!@#$%^&*)", "至少 1 个特殊字符 (!@#$%^&*)") to newPasswordCheck.hasSpecial
-                                ).forEach { (requirement, met) ->
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(14.dp)
-                                                .background(
-                                                    if (met) ExpenseGreen else MaterialTheme.colorScheme.outlineVariant,
-                                                    CircleShape
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (met) {
-                                                Text("✓", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                        Text(requirement, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
+                            PasswordRequirements(newPasswordCheck)
                             OutlinedTextField(
                                 value = confirmNewPasswordInput,
                                 onValueChange = {
@@ -990,25 +807,25 @@ fun ProfileScreen(
                                 },
                                 label = { Text(tr("Confirm New Password", "确认新密码")) },
                                 singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
+                                textStyle = MaterialTheme.typography.bodyLarge,
+                                visualTransformation = if (confirmPasswordVisible) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                trailingIcon = {
+                                    IconButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }) {
+                                        Icon(
+                                            imageVector = if (confirmPasswordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = tr("Toggle confirmation password visibility", "切换确认密码可见性")
+                                        )
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp)
                             )
 
-                            if (passwordError != null) {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = ExpenseRedSoft
-                                ) {
-                                    Text(
-                                        text = passwordError.orEmpty(),
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.padding(8.dp)
-                                    )
-                                }
-                            }
+                            
                         }
                     },
                     confirmButton = {
@@ -1045,13 +862,13 @@ fun ProfileScreen(
                                     }
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = ExpensePurple)
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {
                             Text(tr("Update", "更新"))
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { showPasswordDialog = false }) {
+                        com.example.myexpenseapp.ui.components.OutlinedButton(onClick = { showPasswordDialog = false }) {
                             Text(tr("Cancel", "取消"))
                         }
                     }
@@ -1062,15 +879,15 @@ fun ProfileScreen(
             if (showAboutDialog) {
                 AlertDialog(
                     onDismissRequest = { showAboutDialog = false },
-                    title = { Text(tr("About SmartExpense", "关于 SmartExpense"), fontWeight = FontWeight.Bold) },
+                    title = { Text(tr("About Moo On", "关于 Moo On"), fontWeight = FontWeight.Medium) },
                     text = {
                         Text(tr(
-                            "SmartExpense v2.0\nTrack. Split. Save. Together.\n\n• Real camera receipt scanning\n• Dynamic multi-currency engine\n• Dark / Light mode customization\n• Shared Supabase database & secure sign-in",
-                            "SmartExpense v2.0\n记录、分摊、理财，共同成长。\n\n• 支持相机扫描小票\n• 动态多货币引擎\n• 深色 / 浅色主题切换\n• Supabase 云端共享数据与账号安全"
+                            "Moo On v2.0\nTrack. Split. Save. Together.\n\n• Real camera receipt scanning\n• Dynamic multi-currency engine\n• Dark / Light mode customization\n• Shared Supabase database & secure sign-in",
+                            "Moo On v2.0\n记录、分摊、理财，共同成长。\n\n• 支持相机扫描小票\n• 动态多货币引擎\n• 深色 / 浅色主题切换\n• Supabase 云端共享数据与账号安全"
                         ))
                     },
                     confirmButton = {
-                        Button(onClick = { showAboutDialog = false }, colors = ButtonDefaults.buttonColors(containerColor = ExpensePurple)) {
+                        Button(onClick = { showAboutDialog = false }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
                             Text(tr("OK", "确定"))
                         }
                     }
@@ -1088,6 +905,8 @@ fun ProfileScreen(
                     selectedIndex = navItems.lastIndex,
                     onItemClick = onBottomNavItem,
                     onCenterClick = onScan,
+                    onQrScanClick = onScanQr,
+                    onReceiptCodeScanClick = onReceiptCodeScan,
                     centerLabel = "Scan"
                 )
             }
@@ -1108,7 +927,7 @@ private fun AvatarOptionRow(
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        color = Color.Transparent
+        color = MaterialTheme.colorScheme.surface
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -1134,7 +953,7 @@ private fun ThemeOptionRow(
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -1146,8 +965,8 @@ private fun ThemeOptionRow(
                 colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
             )
             Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(text = title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Column(Modifier.weight(1f)) {
+                Text(text = title, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -1155,7 +974,7 @@ private fun ThemeOptionRow(
 }
 
 @Composable
-private fun SettingsRowItem(
+internal fun SettingsRowItem(
     title: String,
     icon: ExpenseIcon,
     tint: Color,
@@ -1168,23 +987,26 @@ private fun SettingsRowItem(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(0.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(0.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = null
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconBadge(icon = icon, background = background, tint = tint, size = 40.dp)
+            IconBadge(icon = icon,
+                background = if(isDestructive)MaterialTheme.colorScheme.errorContainer else background,
+                tint = if(isDestructive)MaterialTheme.colorScheme.onErrorContainer else tint,
+                size = 40.dp,iconSize = 22.dp)
             Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (isDestructive) ExpenseRed else MaterialTheme.colorScheme.onSurface,
+                color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1195,7 +1017,7 @@ private fun SettingsRowItem(
                     text = trailingText,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     textAlign = TextAlign.End,
                     overflow = TextOverflow.Ellipsis
@@ -1206,7 +1028,7 @@ private fun SettingsRowItem(
             ExpenseIcon(
                 icon = ExpenseIcon.ChevronRight,
                 modifier = Modifier.size(20.dp),
-                tint = if (isDestructive) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant
+                tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

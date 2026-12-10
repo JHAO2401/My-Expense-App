@@ -16,5 +16,6 @@ data class RecurringBill(
     val dayOfMonth: Int = 1,
     val nextDueDate: Long,
     val isActive: Boolean = true,
-    val avatar: String = "🧾"
+    val avatar: String = "🧾",
+    val completionLockedUntil: Long = 0
 )

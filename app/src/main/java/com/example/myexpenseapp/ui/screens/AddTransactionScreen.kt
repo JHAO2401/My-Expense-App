@@ -1,5 +1,11 @@
 package com.example.myexpenseapp.ui.screens
 
+import com.example.myexpenseapp.ui.components.mooOnBackground
+
+import com.example.myexpenseapp.ui.components.rememberAppFeedback
+import com.example.myexpenseapp.ui.components.rememberFeedbackMessage
+import com.example.myexpenseapp.ui.components.FeedbackTone
+
 import com.example.myexpenseapp.data.preferences.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,7 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,20 +29,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.AlertDialog
+import com.example.myexpenseapp.ui.components.AppAlertDialog as AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Button
+import com.example.myexpenseapp.ui.components.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.example.myexpenseapp.ui.components.ExpandableSection
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
+import com.example.myexpenseapp.ui.components.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.example.myexpenseapp.ui.components.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import com.example.myexpenseapp.ui.components.RemoteContent
+import com.example.myexpenseapp.ui.components.RemoteLoadEffect
+import com.example.myexpenseapp.ui.components.SkeletonLayout
+import com.example.myexpenseapp.ui.components.rememberRemoteContentState
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,10 +73,8 @@ import com.example.myexpenseapp.data.preferences.AppSettings
 import com.example.myexpenseapp.data.repository.ExpenseRepository
 import com.example.myexpenseapp.ui.theme.ExpenseBlue
 import com.example.myexpenseapp.ui.theme.ExpenseGreen
-import com.example.myexpenseapp.ui.theme.ExpenseLavender
 import com.example.myexpenseapp.ui.theme.ExpensePurple
 import com.example.myexpenseapp.ui.theme.ExpenseRed
-import com.example.myexpenseapp.ui.theme.ExpenseRedSoft
 import com.example.myexpenseapp.ui.theme.ExpenseTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,6 +93,7 @@ fun AddTransactionScreen(
         val context = androidx.compose.ui.platform.LocalContext.current
         val repo = remember(context) { ExpenseRepository.getInstance(context) }
         val scope = rememberCoroutineScope()
+    val appFeedback = rememberAppFeedback()
 
         var isExpense by remember { mutableStateOf(true) }
         var amount by remember { mutableStateOf("") }
@@ -93,12 +102,10 @@ fun AddTransactionScreen(
         var categories by remember { mutableStateOf<List<Category>>(emptyList()) }
         var selectedWallet by remember { mutableStateOf<Wallet?>(null) }
         var selectedCategory by remember { mutableStateOf<Category?>(null) }
-        var walletMenuOpen by remember { mutableStateOf(false) }
-        var categoryMenuOpen by remember { mutableStateOf(false) }
-        var error by remember { mutableStateOf<String?>(null) }
+        var showCardEditor by remember { mutableStateOf(false) }
+        var error by rememberFeedbackMessage(FeedbackTone.ERROR)
         var isSaving by remember { mutableStateOf(false) }
         var showBalanceWarning by remember { mutableStateOf(false) }
-        var showBudgetWarning by remember { mutableStateOf(false) }
         var showBudgetEditor by remember { mutableStateOf(false) }
         var budgets by remember { mutableStateOf<List<Budget>>(emptyList()) }
         var transactions by remember { mutableStateOf<List<Transaction>>(emptyList()) }
@@ -106,44 +113,65 @@ fun AddTransactionScreen(
         var editingBudget by remember { mutableStateOf<Budget?>(null) }
         var budgetPeriodType by remember { mutableStateOf(BudgetPeriodType.DAILY) }
         var budgetAmountInput by remember { mutableStateOf("") }
-        var budgetError by remember { mutableStateOf<String?>(null) }
+        var budgetError by rememberFeedbackMessage(FeedbackTone.ERROR)
 
-        LaunchedEffect(userId) {
-            var loadedWallets = withContext(Dispatchers.IO) { repo.getWalletsByUser(userId) }
-            if (loadedWallets.isEmpty()) {
-                withContext(Dispatchers.IO) {
-                    repo.insertWallet(Wallet(userId = userId, name = "Main Wallet", isDefault = true))
+        val loadState = rememberRemoteContentState(userId)
+        val categoryLoadState = rememberRemoteContentState(userId, isExpense)
+        RemoteLoadEffect(loadState,enabled=!showCardEditor) {
+            loadState.load(
+                fetch = {
+                    withContext(Dispatchers.IO) {
+                        coroutineScope {
+                            val walletRequest = async {
+                                repo.getWalletsByUser(userId)
+                            }
+                            val budgetRequest = async { repo.getBudgetsByUser(userId) }
+                            val transactionRequest = async { repo.getTransactionsByUser(userId) }
+                            val goalRequest = async { repo.getSavingsGoalsByUser(userId) }
+                            AddTransactionSnapshot(walletRequest.await(), budgetRequest.await(), transactionRequest.await(), goalRequest.await())
+                        }
+                    }
+                },
+                publish = { data ->
+                    wallets = data.wallets
+                    selectedWallet = data.wallets.firstOrNull { it.id == (selectedWallet?.id ?: AppSettings.getSelectedWalletId(context,userId)) }
+                        ?: data.wallets.firstOrNull { it.isDefault } ?: data.wallets.firstOrNull()
+                    budgets = data.budgets
+                    transactions = data.transactions
+                    savingsGoals = data.goals
                 }
-                loadedWallets = withContext(Dispatchers.IO) { repo.getWalletsByUser(userId) }
-            }
-            wallets = loadedWallets
-            selectedWallet = loadedWallets.firstOrNull { it.isDefault } ?: loadedWallets.firstOrNull()
-            budgets = withContext(Dispatchers.IO) { repo.getBudgetsByUser(userId) }
-            transactions = withContext(Dispatchers.IO) { repo.getTransactionsByUser(userId) }
-            savingsGoals = withContext(Dispatchers.IO) { repo.getSavingsGoalsByUser(userId) }
+            )
+        }
+        RemoteLoadEffect(categoryLoadState) {
+            categoryLoadState.load(
+                fetch = {
+                    val type = if (isExpense) CategoryType.EXPENSE else CategoryType.INCOME
+                    withContext(Dispatchers.IO) { repo.getCategories(userId, type.name) }
+                },
+                publish = { loaded ->
+                    categories = loaded
+                    selectedCategory = loaded.firstOrNull { it.id == selectedCategory?.id } ?: loaded.firstOrNull()
+                }
+            )
         }
 
-        LaunchedEffect(userId, isExpense) {
-            val type = if (isExpense) CategoryType.EXPENSE else CategoryType.INCOME
-            val loadedCategories = withContext(Dispatchers.IO) { repo.getCategories(userId, type.name) }
-            categories = loadedCategories
-            selectedCategory = loadedCategories.firstOrNull()
+        if(showCardEditor) {
+            WalletCardsScreen(userId=userId,initialAction=WalletCardAction.ADD,onBack={showCardEditor=false;loadState.retry()})
+            return@ExpenseTheme
         }
 
         val amountValue = amount.toDoubleOrNull()
-        val budgetStatuses = budgets.distinctBy { it.periodType }.map { budget ->
-            val (start, end) = budgetPeriodBounds(budget.periodType)
+        val budgetStatuses = budgets.map { budget ->
+            val (start, end) = budgetPeriodBounds(budget.periodType,timeZoneId=budget.timeZoneId)
             val spent = transactions.filter { tx ->
-                tx.type == TransactionType.EXPENSE && tx.date in start..end &&
+                tx.type == TransactionType.EXPENSE && tx.date in maxOf(start,budget.startDate)..end &&
                     (budget.categoryId == null || tx.categoryId == budget.categoryId)
             }.sumOf { it.amount }
             AddBudgetStatus(budget, spent, budget.amount - spent)
         }.sortedBy { if (it.budget.periodType == BudgetPeriodType.DAILY) 0 else 1 }
-        val baseAmountValue = amountValue?.let(AppSettings::convertToBaseCurrency)
-        val exceededBudgets = if (isExpense && baseAmountValue != null) budgetStatuses.filter { baseAmountValue > it.remaining } else emptyList()
         val canSave = amountValue != null && amountValue > 0.0 && selectedWallet != null && selectedCategory != null && !isSaving
         val availableSavings = savingsGoals.sumOf { it.currentAmount.coerceAtLeast(0.0) }
-        val accent = if (isExpense) ExpenseRed else ExpenseGreen
+        val accent = if (isExpense) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
 
         fun startBudgetEditor(budget: Budget? = null, initialType: BudgetPeriodType = BudgetPeriodType.DAILY) {
             editingBudget = budget
@@ -168,83 +196,15 @@ fun AddTransactionScreen(
                 error = null
                 try {
                     withContext(Dispatchers.IO) { repo.insertTransaction(transaction) }
+                    appFeedback.success(tr("Transaction saved", "交易已保存"))
                     onTransactionSaved()
-                } catch (exception: Exception) {
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {throw cancelled}
+                catch (exception: Exception) {
                     error = exception.message ?: tr("Could not save this transaction.", "无法保存此笔交易。")
                 } finally {
                     isSaving = false
                 }
             }
-        }
-
-        if (showBudgetWarning) {
-            val exceededDescription = exceededBudgets.joinToString("\n") { status ->
-                val periodName = if (status.budget.periodType == BudgetPeriodType.DAILY) tr("Daily", "每日") else tr("Monthly", "每月")
-                "$periodName: ${AppSettings.formatAmount(status.spent + (baseAmountValue ?: 0.0))} / ${AppSettings.formatAmount(status.budget.amount)}"
-            }
-            AlertDialog(
-                onDismissRequest = { showBudgetWarning = false },
-                icon = {
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.errorContainer) {
-                        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Outlined.WarningAmber,
-                                contentDescription = tr("Warning", "警告"),
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                    }
-                },
-                title = {
-                    Text(
-                        tr("Budget exceeded", "超出预算"),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            tr("This expense will exceed your budget:", "这笔支出会超出预算："),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer
-                        ) {
-                            Text(
-                                exceededDescription,
-                                modifier = Modifier.padding(12.dp),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                        Text(
-                            tr("Continue to save the real expense?", "仍要保存这笔实际支出吗？"),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        showBudgetWarning = false
-                        val wallet = selectedWallet
-                        val category = selectedCategory
-                        val value = baseAmountValue ?: 0.0
-                        if (wallet != null && category != null) {
-                            if (isExpense && value > wallet.balance) showBalanceWarning = true
-                            else saveTransaction(wallet, category, value)
-                        }
-                    }) { Text(tr("Continue", "继续")) }
-                },
-                dismissButton = { TextButton(onClick = { showBudgetWarning = false }) { Text(tr("Cancel", "取消")) } }
-            )
         }
 
         if (showBudgetEditor) {
@@ -254,8 +214,8 @@ fun AddTransactionScreen(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            androidx.compose.material3.FilterChip(selected = budgetPeriodType == BudgetPeriodType.DAILY, onClick = { budgetPeriodType = BudgetPeriodType.DAILY }, label = { Text(tr("Daily", "每日")) })
-                            androidx.compose.material3.FilterChip(selected = budgetPeriodType == BudgetPeriodType.MONTHLY, onClick = { budgetPeriodType = BudgetPeriodType.MONTHLY }, label = { Text(tr("Monthly", "每月")) })
+                            com.example.myexpenseapp.ui.components.FilterChip(selected = budgetPeriodType == BudgetPeriodType.DAILY, onClick = { budgetPeriodType = BudgetPeriodType.DAILY }, label = { Text(tr("Daily", "每日")) })
+                            com.example.myexpenseapp.ui.components.FilterChip(selected = budgetPeriodType == BudgetPeriodType.MONTHLY, onClick = { budgetPeriodType = BudgetPeriodType.MONTHLY }, label = { Text(tr("Monthly", "每月")) })
                         }
                         OutlinedTextField(
                             value = budgetAmountInput,
@@ -264,16 +224,16 @@ fun AddTransactionScreen(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true
                         )
-                        budgetError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = {
+                    com.example.myexpenseapp.ui.components.Button(onClick = {
                         val value = budgetAmountInput.toDoubleOrNull()
                         if (value == null || value <= 0) {
                             budgetError = tr("Enter a valid budget amount.", "请输入有效预算金额。")
                         } else {
-                            scope.launch {
+                            appFeedback.launch(scope, tr("Budget saved", "预算已保存")) {
                                 val (start, end) = budgetPeriodBounds(budgetPeriodType)
                                 val refreshedBudgets = withContext(Dispatchers.IO) {
                                     val old = editingBudget ?: budgets.firstOrNull { it.periodType == budgetPeriodType }
@@ -298,17 +258,17 @@ fun AddTransactionScreen(
                         }
                     }) { Text(tr("Save", "保存")) }
                 },
-                dismissButton = { TextButton(onClick = { showBudgetEditor = false }) { Text(tr("Cancel", "取消")) } }
+                dismissButton = { com.example.myexpenseapp.ui.components.OutlinedButton(onClick = { showBudgetEditor = false }) { Text(tr("Cancel", "取消")) } }
             )
         }
 
         if (showBalanceWarning) {
             val warningWallet = selectedWallet
             val warningCategory = selectedCategory
-            val warningAmount = amountValue?.let(AppSettings::convertToBaseCurrency) ?: 0.0
+            val warningAmount = amountValue?.let {runCatching {AppSettings.convertToBaseMoney(it)}.getOrDefault(0.0)} ?: 0.0
             val shortfall = (warningAmount - (warningWallet?.balance ?: 0.0)).coerceAtLeast(0.0)
             AlertDialog(
-                onDismissRequest = { showBalanceWarning = false },
+                onDismissRequest = { showBalanceWarning = false }, stackActions=true,
                 icon = {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.errorContainer) {
                         Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
@@ -324,7 +284,7 @@ fun AddTransactionScreen(
                 title = {
                     Text(
                         tr("Not enough money", "余额不足"),
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleLarge
                     )
@@ -340,15 +300,15 @@ fun AddTransactionScreen(
                     )
                 },
                 confirmButton = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = {
+                    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        com.example.myexpenseapp.ui.components.OutlinedButton(modifier=Modifier.fillMaxWidth(),onClick = {
                             showBalanceWarning = false
                             val wallet = warningWallet
                             val category = warningCategory
                             if (wallet != null && category != null) saveTransaction(wallet, category, warningAmount)
                         }) { Text(tr("Continue anyway", "仍然继续")) }
                         if (availableSavings > 0.0) {
-                            TextButton(onClick = {
+                            com.example.myexpenseapp.ui.components.Button(modifier=Modifier.fillMaxWidth(),onClick = {
                                 val wallet = warningWallet
                                 val category = warningCategory
                                 showBalanceWarning = false
@@ -358,20 +318,7 @@ fun AddTransactionScreen(
                                         error = null
                                         try {
                                             withContext(Dispatchers.IO) {
-                                                val freshGoals = repo.getSavingsGoalsByUser(userId)
-                                                var remaining = (warningAmount - wallet.balance).coerceAtLeast(0.0)
-                                                var transferred = 0.0
-                                                freshGoals.forEach { goal ->
-                                                    if (remaining > 0.0 && goal.currentAmount > 0.0) {
-                                                        val fromGoal = minOf(goal.currentAmount, remaining)
-                                                        repo.updateSavingsGoal(goal.copy(currentAmount = goal.currentAmount - fromGoal))
-                                                        remaining -= fromGoal
-                                                        transferred += fromGoal
-                                                    }
-                                                }
-                                                val freshWallet = repo.getWalletsByUser(userId).firstOrNull { it.id == wallet.id } ?: wallet
-                                                repo.updateWallet(freshWallet.copy(balance = freshWallet.balance + transferred))
-                                                repo.insertTransaction(
+                                                repo.insertTransactionUsingSavings(
                                                     Transaction(
                                                         walletId = wallet.id,
                                                         categoryId = category.id,
@@ -383,20 +330,22 @@ fun AddTransactionScreen(
                                                     )
                                                 )
                                             }
-                                            onTransactionSaved()
-                                        } catch (exception: Exception) {
+                                            appFeedback.success(tr("Transaction saved", "交易已保存"))
+                    onTransactionSaved()
+                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {throw cancelled}
+                catch (exception: Exception) {
                                             error = exception.message ?: tr("Could not use savings for this expense.", "无法动用储蓄支付这笔支出。")
                                         } finally {
                                             isSaving = false
                                         }
                                     }
                                 }
-                            }) { Text(tr("Use savings", "动用储蓄"), color = ExpenseGreen) }
+                            }) { Text(tr("Use savings", "动用储蓄"), color = MaterialTheme.colorScheme.onPrimary) }
                         }
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showBalanceWarning = false }) {
+                    com.example.myexpenseapp.ui.components.OutlinedButton(onClick = { showBalanceWarning = false }) {
                         Text(tr("Cancel", "取消"))
                     }
                 }
@@ -406,8 +355,9 @@ fun AddTransactionScreen(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .mooOnBackground()
         ) {
+            RemoteContent(loadState, SkeletonLayout.FORM, additionalState = categoryLoadState, onBack = onBack) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -415,20 +365,20 @@ fun AddTransactionScreen(
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .padding(PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 28.dp)),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BackButton(onClick = onBack)
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(
                             text = if (isExpense) tr("Add expense", "添加支出") else tr("Add income", "添加收入"),
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = tr("Keep your money story up to date.", "记录每一笔收支，让财务更清晰。"),
+                            text = tr("Choose a wallet and category for this entry", "为这笔记录选择钱包与分类"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -436,15 +386,15 @@ fun AddTransactionScreen(
                 }
 
                 ExpenseCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         FormLabel(tr("Transaction type", "交易类型"))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             TypeChoice(
                                 modifier = Modifier.weight(1f),
                                 label = tr("Expense", "支出"),
                                 icon = ExpenseIcon.ArrowDown,
                                 selected = isExpense,
-                                tint = ExpenseRed,
+                                tint = MaterialTheme.colorScheme.error,
                                 onClick = {
                                     isExpense = true
                                     selectedCategory = null
@@ -455,7 +405,7 @@ fun AddTransactionScreen(
                                 label = tr("Income", "收入"),
                                 icon = ExpenseIcon.ArrowUp,
                                 selected = !isExpense,
-                                tint = ExpenseGreen,
+                                tint = MaterialTheme.colorScheme.tertiary,
                                 onClick = {
                                     isExpense = false
                                     selectedCategory = null
@@ -476,19 +426,17 @@ fun AddTransactionScreen(
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("${tr("Amount in", "金额")} ${AppSettings.currentCurrency.symbol}") },
                         leadingIcon = {
-                            Text(AppSettings.currentCurrency.symbol, fontWeight = FontWeight.Bold, color = accent)
+                            Text(AppSettings.currentCurrency.symbol, fontWeight = FontWeight.Medium, color = accent)
                         },
                         visualTransformation = CompactAmountVisualTransformation,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(15.dp)
+                        shape = RoundedCornerShape(10.dp)
                     )
                 }
 
                 if (isExpense) {
-                    ExpenseCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(tr("Expense budgets", "支出预算"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    ExpandableSection(tr("Expense budgets", "支出预算"),"expense-budgets") {
                             if (budgetStatuses.isEmpty()) {
                                 Text(tr("No daily or monthly budget set yet.", "还没有设置每日或每月预算。"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -497,14 +445,16 @@ fun AddTransactionScreen(
                                 }
                             } else {
                                 budgetStatuses.forEach { status ->
-                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    RecordActions(tr("Budget", "预算"), listOf(
+                                        RecordAction(tr("Edit", "编辑"), ExpenseIcon.Settings) { startBudgetEditor(status.budget) }
+                                    ), tag = "expense-budget-" + status.budget.id) { interaction ->
+                                    Column(interaction.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 if (status.budget.periodType == BudgetPeriodType.DAILY) tr("Today", "今天") else tr("This month", "本月"),
                                                 modifier = Modifier.weight(1f),
                                                 fontWeight = FontWeight.SemiBold
                                             )
-                                            TextButton(onClick = { startBudgetEditor(status.budget) }) { Text(tr("Edit", "编辑")) }
                                         }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Text(tr("Spent", "已花"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -512,7 +462,7 @@ fun AddTransactionScreen(
                                                 "−${AppSettings.formatAmount(status.spent)}",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = ExpenseRed
+                                                color = MaterialTheme.colorScheme.error
                                             )
                                         }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -521,13 +471,14 @@ fun AddTransactionScreen(
                                         }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Text(tr("Remaining", "剩余"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(AppSettings.formatAmount(status.remaining.coerceAtLeast(0.0)), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = if (status.remaining < 0) ExpenseRed else MaterialTheme.colorScheme.onSurface)
+                                            Text(AppSettings.formatAmount(status.remaining.coerceAtLeast(0.0)), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = if (status.remaining < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                                         }
                                         LinearProgressIndicator(
                                             progress = { (status.spent / status.budget.amount).toFloat().coerceIn(0f, 1f) },
                                             modifier = Modifier.fillMaxWidth(),
-                                            color = if (status.remaining < 0) ExpenseRed else ExpensePurple
+                                            color = if (status.remaining < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                         )
+                                    }
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -535,61 +486,12 @@ fun AddTransactionScreen(
                                     if (budgets.none { it.periodType == BudgetPeriodType.MONTHLY }) TextButton(onClick = { startBudgetEditor(initialType = BudgetPeriodType.MONTHLY) }) { Text(tr("+ Monthly", "+ 每月")) }
                                 }
                             }
-                        }
                     }
                 }
 
-                Column {
-                    FormLabel(tr("Wallet", "钱包/账户"))
-                    Box {
-                        SelectorField(
-                            label = selectedWallet?.name ?: tr("Select wallet", "选择钱包"),
-                            icon = ExpenseIcon.Wallet,
-                            onClick = { walletMenuOpen = true }
-                        )
-                        DropdownMenu(
-                            expanded = walletMenuOpen,
-                            onDismissRequest = { walletMenuOpen = false }
-                        ) {
-                            wallets.forEach { wallet ->
-                                DropdownMenuItem(
-                                    text = { Text(wallet.name) },
-                                    leadingIcon = { ExpenseIcon(ExpenseIcon.Wallet, modifier = Modifier.size(18.dp)) },
-                                    onClick = {
-                                        selectedWallet = wallet
-                                        walletMenuOpen = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Column {
-                    FormLabel(tr("Category", "分类"))
-                    Box {
-                        SelectorField(
-                            label = selectedCategory?.name ?: tr("Select category", "选择分类"),
-                            icon = ExpenseIcon.Category,
-                            onClick = { categoryMenuOpen = true }
-                        )
-                        DropdownMenu(
-                            expanded = categoryMenuOpen,
-                            onDismissRequest = { categoryMenuOpen = false }
-                        ) {
-                            categories.forEach { category ->
-                                DropdownMenuItem(
-                                    text = { Text(category.name) },
-                                    leadingIcon = { ExpenseIcon(ExpenseIcon.Category, modifier = Modifier.size(18.dp)) },
-                                    onClick = {
-                                        selectedCategory = category
-                                        categoryMenuOpen = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
+                TransactionWalletPicker(userId,wallets,selectedWallet,availableSavings,
+                    onSelected={selectedWallet=it;AppSettings.setSelectedWallet(context,userId,it.id,it.name,it.color)},onAddCard={showCardEditor=true})
+                TransactionCategoryPicker(categories,selectedCategory) {selectedCategory=it}
 
                 Column {
                     FormLabel(if (isExpense) tr("What was this expense for?", "这笔支出是什么？") else tr("What was this income for?", "这笔收入是什么？"))
@@ -600,24 +502,11 @@ fun AddTransactionScreen(
                         label = { Text(if (isExpense) tr("Optional, e.g. lunch or taxi", "选填，例如午餐或打车") else tr("Optional description", "选填备注说明")) },
                         leadingIcon = { ExpenseIcon(ExpenseIcon.Receipt, modifier = Modifier.size(20.dp)) },
                         singleLine = true,
-                        shape = RoundedCornerShape(15.dp)
+                        shape = RoundedCornerShape(10.dp)
                     )
                 }
 
-                if (error != null) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = ExpenseRedSoft
-                    ) {
-                        Text(
-                            text = error.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                }
+                
 
                 Button(
                     onClick = {
@@ -627,10 +516,9 @@ fun AddTransactionScreen(
                         }
                         val wallet = selectedWallet ?: return@Button
                         val category = selectedCategory ?: return@Button
-                        val baseAmount = AppSettings.convertToBaseCurrency(amountValue ?: 0.0)
-                        if (exceededBudgets.isNotEmpty()) {
-                            showBudgetWarning = true
-                        } else if (isExpense && baseAmount > wallet.balance) {
+                        val baseAmount = try {AppSettings.convertToBaseMoney(amountValue ?: 0.0)}
+                                    catch(failure: IllegalArgumentException) {error=failure.message;return@Button}
+                        if (isExpense && baseAmount > wallet.balance) {
                             showBalanceWarning = true
                         } else {
                             saveTransaction(wallet, category, baseAmount)
@@ -638,21 +526,29 @@ fun AddTransactionScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
+                        .heightIn(min = 54.dp),
                     enabled = !isSaving,
                     shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ExpensePurple)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     if (isSaving) {
                         Text(tr("Saving…", "保存中..."))
                     } else {
-                        Text(tr("Save transaction", "保存交易"), fontWeight = FontWeight.Bold)
+                        Text(tr("Save transaction", "保存交易"), fontWeight = FontWeight.Medium)
                     }
                 }
+            }
             }
         }
     }
 }
+
+private data class AddTransactionSnapshot(
+    val wallets: List<Wallet>,
+    val budgets: List<Budget>,
+    val transactions: List<Transaction>,
+    val goals: List<SavingsGoal>
+)
 
 private data class AddBudgetStatus(val budget: Budget, val spent: Double, val remaining: Double)
 
@@ -667,20 +563,20 @@ private fun TypeChoice(
 ) {
     Surface(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(15.dp),
-        color = if (selected) tint.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(
             width = 1.dp,
-            color = if (selected) tint else MaterialTheme.colorScheme.outline
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ExpenseIcon(icon = icon, modifier = Modifier.size(19.dp), tint = tint)
-            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            ExpenseIcon(icon = icon, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -695,7 +591,7 @@ private fun SelectorField(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(15.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
@@ -703,7 +599,7 @@ private fun SelectorField(
             modifier = Modifier.padding(horizontal = 15.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ExpenseIcon(icon = icon, modifier = Modifier.size(20.dp), tint = ExpenseBlue)
+            ExpenseIcon(icon = icon, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.width(10.dp))
             Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
             ExpenseIcon(icon = ExpenseIcon.ChevronRight, modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

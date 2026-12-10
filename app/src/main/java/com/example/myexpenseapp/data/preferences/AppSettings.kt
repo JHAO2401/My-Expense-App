@@ -1,6 +1,9 @@
 package com.example.myexpenseapp.data.preferences
 
 import android.content.Context
+import com.example.myexpenseapp.data.entity.AppUser
+import com.example.myexpenseapp.data.remote.CloudMediaRepository
+import com.example.myexpenseapp.data.remote.CloudMediaRepository.Kind
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -22,7 +25,9 @@ data class CurrencyInfo(
     val symbol: String,
     val name: String,
     val flag: String
-)
+) {
+    val displayName: String get()=currencyDisplayName(code,name,AppSettings.currentLanguage)
+}
 
 enum class ThemeMode {
     SYSTEM,
@@ -34,6 +39,7 @@ object AppSettings {
     private const val PREFS_NAME = "expense_app_settings"
     private const val KEY_CURRENCY = "selected_currency_code"
     private const val KEY_THEME = "selected_theme_mode"
+    private const val KEY_APPEARANCE = "moo_on_appearance_style"
     private const val KEY_LOGGED_IN_USER_ID = "logged_in_user_id"
     private const val KEY_AVATAR_PATH_PREFIX = "avatar_path_"
     private const val KEY_AVATAR_MIME_PREFIX = "avatar_mime_"
@@ -56,7 +62,7 @@ object AppSettings {
 
     val SUPPORTED_LANGUAGES = listOf(
         LanguageInfo("en", "English"),
-        LanguageInfo("zh", "中文 (Chinese)")
+        LanguageInfo("zh", "Chinese")
     )
 
     val SUPPORTED_CURRENCIES = listOf(
@@ -83,8 +89,13 @@ object AppSettings {
     var exchangeRatesDate by mutableStateOf<String?>(null)
         private set
 
-    var currentThemeMode by mutableStateOf(ThemeMode.SYSTEM)
+    var currentThemeMode by mutableStateOf(ThemeMode.LIGHT)
         private set
+
+    var currentAppearanceStyle by mutableStateOf(AppearanceStyle.CREAM)
+        private set
+
+    var mediaSyncError by mutableStateOf<String?>(null)
 
     var avatarChangeTick by mutableStateOf(0)
         private set
@@ -138,11 +149,17 @@ object AppSettings {
             }
         }
 
-        val themeName = prefs.getString(KEY_THEME, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
-        currentThemeMode = try {
-            ThemeMode.valueOf(themeName)
-        } catch (_: Exception) {
-            ThemeMode.SYSTEM
+        val themeName = prefs.getString(KEY_THEME, ThemeMode.LIGHT.name) ?: ThemeMode.LIGHT.name
+        val restoredMode = runCatching {ThemeMode.valueOf(themeName)}.getOrDefault(ThemeMode.LIGHT)
+        // Resolve historical Follow system once; the selected light/dark theme then stays explicit.
+        currentThemeMode = if(restoredMode==ThemeMode.SYSTEM) {
+            val night=context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+            if(night==android.content.res.Configuration.UI_MODE_NIGHT_YES)ThemeMode.DARK else ThemeMode.LIGHT
+        } else restoredMode
+        currentAppearanceStyle=AppearanceStyle.restored(prefs.getString(KEY_APPEARANCE,null),currentThemeMode==ThemeMode.DARK)
+        if(restoredMode==ThemeMode.SYSTEM) {
+            prefs.edit().putString(KEY_THEME,currentThemeMode.name)
+                .putString(KEY_APPEARANCE,currentAppearanceStyle.name).apply()
         }
 
         val langCode = prefs.getString(KEY_LANGUAGE, "en") ?: "en"
@@ -150,10 +167,16 @@ object AppSettings {
         updateLocale(context, currentLanguage)
     }
 
+    val locale: Locale get()=languageLocale(currentLanguage)
+
+    fun formatDateTime(timestamp: Long,pattern: String): String =
+        formatAppTimestamp(timestamp,pattern,currentLanguage)
+
     fun setLanguage(context: Context, langCode: String) {
-        currentLanguage = langCode
-        getPrefs(context).edit().putString(KEY_LANGUAGE, langCode).apply()
-        updateLocale(context, langCode)
+        val selected=SUPPORTED_LANGUAGES.firstOrNull {it.code==langCode}?.code ?: "en"
+        currentLanguage = selected
+        getPrefs(context).edit().putString(KEY_LANGUAGE, selected).apply()
+        updateLocale(context, selected)
     }
 
     fun tr(en: String, zh: String): String {
@@ -162,7 +185,7 @@ object AppSettings {
 
     private fun updateLocale(context: Context, langCode: String) {
         try {
-            val locale = if (langCode == "zh") Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH
+            val locale = languageLocale(langCode)
             Locale.setDefault(locale)
             val config = context.resources.configuration
             config.setLocale(locale)
@@ -172,7 +195,7 @@ object AppSettings {
     }
 
     fun getLanguageName(context: Context): String {
-        return SUPPORTED_LANGUAGES.find { it.code == currentLanguage }?.name ?: "English"
+        return com.example.myexpenseapp.data.entity.languageOptionName(currentLanguage,currentLanguage)
     }
 
     fun setCurrency(context: Context, code: String) {
@@ -184,7 +207,8 @@ object AppSettings {
 
     fun getCurrencySymbol(): String = currentCurrency.symbol
 
-    fun hasExchangeRate(currencyCode: String): Boolean = currencyCode == BASE_CURRENCY || exchangeRates.containsKey(currencyCode)
+    fun hasExchangeRate(currencyCode: String): Boolean = currencyCode == BASE_CURRENCY ||
+        exchangeRates[currencyCode]?.let {it.isFinite() && it>0}==true
 
     fun convertFromBaseCurrency(amount: Double, targetCode: String = currentCurrency.code): Double {
         val rate = exchangeRates[targetCode] ?: 1.0
@@ -194,6 +218,12 @@ object AppSettings {
     fun convertToBaseCurrency(amount: Double, sourceCode: String = currentCurrency.code): Double {
         val rate = exchangeRates[sourceCode] ?: 1.0
         return if (rate > 0.0) amount / rate else amount
+    }
+
+    /** Convert an entered amount for a MYR ledger write, after checking rate availability. */
+    fun convertToBaseMoney(amount: Double,sourceCode: String=currentCurrency.code): Double {
+        require(hasExchangeRate(sourceCode)) {"Refresh the exchange rate before saving."}
+        return com.example.myexpenseapp.data.entity.positiveStoredMoneyAmount(convertToBaseCurrency(amount,sourceCode))
     }
 
     fun formatAmount(amountInMyr: Double, targetCode: String = currentCurrency.code): String {
@@ -268,9 +298,22 @@ object AppSettings {
     }
 
     fun setThemeMode(context: Context, mode: ThemeMode) {
-        currentThemeMode = mode
-        getPrefs(context).edit().putString(KEY_THEME, mode.name).apply()
+        currentThemeMode=mode
+        currentAppearanceStyle=AppearanceStyle.forMode(mode==ThemeMode.DARK)
+        getPrefs(context).edit().putString(KEY_THEME,mode.name)
+            .putString(KEY_APPEARANCE,currentAppearanceStyle.name).apply()
     }
+
+    fun setAppearanceStyle(context: Context,style: AppearanceStyle) {
+        currentAppearanceStyle=style
+        currentThemeMode=if(style.dark)ThemeMode.DARK else ThemeMode.LIGHT
+        getPrefs(context).edit().putString(KEY_THEME,currentThemeMode.name)
+            .putString(KEY_APPEARANCE,style.name).apply()
+    }
+
+    fun appearanceStyle(dark: Boolean): AppearanceStyle =
+        if(currentThemeMode==ThemeMode.SYSTEM)AppearanceStyle.forMode(dark)
+        else currentAppearanceStyle.takeIf {it.dark==dark} ?: AppearanceStyle.forMode(dark)
 
     fun isDarkTheme(systemInDark: Boolean): Boolean {
         return when (currentThemeMode) {
@@ -296,62 +339,73 @@ object AppSettings {
         }
     }
 
+    fun isKeepLoggedIn(context: Context): Boolean = getPrefs(context).getBoolean("keep_logged_in", true)
+
+    fun setKeepLoggedIn(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean("keep_logged_in", enabled).apply()
+    }
+
+    fun cacheAuthenticatedUser(context: Context, authId: String, user: AppUser) {
+        if (!isKeepLoggedIn(context)) return
+        val json = JSONObject().put("id", user.id).put("email", user.email).put("name", user.name)
+            .put("createdAt", user.createdAt)
+        getPrefs(context).edit().putString("cached_auth_id", authId)
+            .putString("cached_app_user", json.toString()).putLong(KEY_LOGGED_IN_USER_ID, user.id).apply()
+    }
+
+    fun cachedAuthenticatedUser(context: Context, authId: String): AppUser? = runCatching {
+        val prefs = getPrefs(context)
+        if (prefs.getString("cached_auth_id", null) != authId) return@runCatching null
+        val json = JSONObject(prefs.getString("cached_app_user", null) ?: return@runCatching null)
+        AppUser(
+            id = json.getLong("id"),
+            email = json.getString("email"),
+            password = "",
+            name = json.getString("name"),
+            createdAt = json.getLong("createdAt")
+        )
+    }.getOrNull()
+
     fun clearSession(context: Context) {
         setLoggedInUserId(context, null)
+        getPrefs(context).edit().remove("cached_auth_id").remove("cached_app_user").apply()
+        mediaSyncError = null
     }
 
-    // ---------- User Avatar ----------
-    fun getUserAvatarPath(context: Context, userId: Long): String? {
-        return getPrefs(context).getString(KEY_AVATAR_PATH_PREFIX + userId, null)
+    internal fun clearDeletedAccount(context: Context,userId: Long) {
+        clearSession(context)
+        val prefs=getPrefs(context)
+        val editor=prefs.edit()
+        prefs.all.keys.filter {it.endsWith("_$userId")}.forEach {editor.remove(it)}
+        editor.apply()
+        context.getSharedPreferences("group_activity_$userId",Context.MODE_PRIVATE).edit().clear().apply()
+        // Media files are replaceable caches; remove cached originals and receipt drafts.
+        java.io.File(context.filesDir,"cloud_media").deleteRecursively()
+        java.io.File(context.filesDir,"group-card-media").deleteRecursively()
+        context.cacheDir.listFiles()?.forEach {it.deleteRecursively()}
     }
 
-    fun getUserAvatarPreset(context: Context, userId: Long): String? {
-        return getPrefs(context).getString(KEY_AVATAR_PRESET_PREFIX + userId, null)
-    }
+    // ---------- Cloud media with a local playback cache ----------
+    fun getUserAvatarPath(context: Context, userId: Long): String? =
+        getPrefs(context).getString(KEY_AVATAR_PATH_PREFIX + userId, null)
+
+    fun getUserAvatarPreset(context: Context, userId: Long): String? =
+        getPrefs(context).getString(KEY_AVATAR_PRESET_PREFIX + userId, null)
 
     fun getUserAvatarMimeType(context: Context, userId: Long): String? =
         getPrefs(context).getString(KEY_AVATAR_MIME_PREFIX + userId, null)
 
-    fun saveUserAvatarMedia(context: Context, userId: Long, sourceUri: android.net.Uri, mimeType: String?): String =
-        saveAvatarMedia(context, sourceUri, mimeType, File(context.filesDir, "avatars"), "avatar_${userId}", KEY_AVATAR_PATH_PREFIX + userId, KEY_AVATAR_MIME_PREFIX + userId, KEY_AVATAR_PRESET_PREFIX + userId)
+    suspend fun saveUserAvatarMedia(context: Context, userId: Long, sourceUri: android.net.Uri, mimeType: String?): String =
+        CloudMediaRepository.save(context, Kind.PROFILE, userId, sourceUri, mimeType)
 
-    fun saveUserAvatarBitmap(context: Context, userId: Long, bitmap: Bitmap): String {
-        val avatarsDir = File(context.filesDir, "avatars")
-        if (!avatarsDir.exists()) avatarsDir.mkdirs()
-        val file = File(avatarsDir, "avatar_${userId}.jpg")
-        FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-        }
-        val path = file.absolutePath
-        getPrefs(context).edit()
-            .putString(KEY_AVATAR_PATH_PREFIX + userId, path)
-            .remove(KEY_AVATAR_MIME_PREFIX + userId)
-            .remove(KEY_AVATAR_PRESET_PREFIX + userId)
-            .apply()
-        avatarChangeTick++
-        return path
-    }
+    suspend fun saveUserAvatarBitmap(context: Context, userId: Long, bitmap: Bitmap): String =
+        CloudMediaRepository.saveBitmap(context, Kind.PROFILE, userId, bitmap)
 
-    fun setUserAvatarPreset(context: Context, userId: Long, preset: String) {
-        getPrefs(context).edit()
-            .putString(KEY_AVATAR_PRESET_PREFIX + userId, preset)
-            .remove(KEY_AVATAR_PATH_PREFIX + userId)
-            .remove(KEY_AVATAR_MIME_PREFIX + userId)
-            .apply()
-        avatarChangeTick++
-    }
+    suspend fun setUserAvatarPreset(context: Context, userId: Long, preset: String) =
+        CloudMediaRepository.setPreset(context, Kind.PROFILE, userId, preset)
 
-    fun clearUserAvatar(context: Context, userId: Long) {
-        val path = getPrefs(context).getString(KEY_AVATAR_PATH_PREFIX + userId, null)
-        path?.let(::File)?.delete()
-        File(context.filesDir, "avatars").listFiles()?.filter { it.name.startsWith("avatar_${userId}.") }?.forEach(File::delete)
-        getPrefs(context).edit()
-            .remove(KEY_AVATAR_PATH_PREFIX + userId)
-            .remove(KEY_AVATAR_MIME_PREFIX + userId)
-            .remove(KEY_AVATAR_PRESET_PREFIX + userId)
-            .apply()
-        avatarChangeTick++
-    }
+    suspend fun clearUserAvatar(context: Context, userId: Long) =
+        CloudMediaRepository.setPreset(context, Kind.PROFILE, userId, null)
 
     fun getGroupAvatarPath(context: Context, groupId: Long): String? =
         getPrefs(context).getString(KEY_GROUP_AVATAR_PATH_PREFIX + groupId, null)
@@ -362,71 +416,17 @@ object AppSettings {
     fun getGroupAvatarMimeType(context: Context, groupId: Long): String? =
         getPrefs(context).getString(KEY_GROUP_AVATAR_MIME_PREFIX + groupId, null)
 
-    fun saveGroupAvatarMedia(context: Context, groupId: Long, sourceUri: android.net.Uri, mimeType: String?): String =
-        saveAvatarMedia(context, sourceUri, mimeType, File(context.filesDir, "group_avatars"), "group_avatar_${groupId}", KEY_GROUP_AVATAR_PATH_PREFIX + groupId, KEY_GROUP_AVATAR_MIME_PREFIX + groupId, KEY_GROUP_AVATAR_PRESET_PREFIX + groupId)
+    suspend fun saveGroupAvatarMedia(context: Context, groupId: Long, sourceUri: android.net.Uri, mimeType: String?): String =
+        CloudMediaRepository.save(context, Kind.GROUP, groupId, sourceUri, mimeType)
 
-    fun saveGroupAvatarBitmap(context: Context, groupId: Long, bitmap: Bitmap): String {
-        val avatarsDir = File(context.filesDir, "group_avatars")
-        if (!avatarsDir.exists()) avatarsDir.mkdirs()
-        val file = File(avatarsDir, "group_avatar_${groupId}.jpg")
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        val path = file.absolutePath
-        getPrefs(context).edit()
-            .putString(KEY_GROUP_AVATAR_PATH_PREFIX + groupId, path)
-            .remove(KEY_GROUP_AVATAR_MIME_PREFIX + groupId)
-            .remove(KEY_GROUP_AVATAR_PRESET_PREFIX + groupId)
-            .apply()
-        avatarChangeTick++
-        return path
-    }
+    suspend fun saveGroupAvatarBitmap(context: Context, groupId: Long, bitmap: Bitmap): String =
+        CloudMediaRepository.saveBitmap(context, Kind.GROUP, groupId, bitmap)
 
-    fun setGroupAvatarPreset(context: Context, groupId: Long, preset: String) {
-        getPrefs(context).edit()
-            .putString(KEY_GROUP_AVATAR_PRESET_PREFIX + groupId, preset)
-            .remove(KEY_GROUP_AVATAR_PATH_PREFIX + groupId)
-            .remove(KEY_GROUP_AVATAR_MIME_PREFIX + groupId)
-            .apply()
-        avatarChangeTick++
-    }
+    suspend fun setGroupAvatarPreset(context: Context, groupId: Long, preset: String) =
+        CloudMediaRepository.setPreset(context, Kind.GROUP, groupId, preset)
 
-    fun clearGroupAvatar(context: Context, groupId: Long) {
-        val path = getPrefs(context).getString(KEY_GROUP_AVATAR_PATH_PREFIX + groupId, null)
-        path?.let(::File)?.delete()
-        File(context.filesDir, "group_avatars").listFiles()?.filter { it.name.startsWith("group_avatar_${groupId}.") }?.forEach(File::delete)
-        getPrefs(context).edit()
-            .remove(KEY_GROUP_AVATAR_PATH_PREFIX + groupId)
-            .remove(KEY_GROUP_AVATAR_MIME_PREFIX + groupId)
-            .remove(KEY_GROUP_AVATAR_PRESET_PREFIX + groupId)
-            .apply()
-        avatarChangeTick++
-    }
-
-    private fun saveAvatarMedia(
-        context: Context,
-        sourceUri: android.net.Uri,
-        mimeType: String?,
-        directory: File,
-        filePrefix: String,
-        pathKey: String,
-        mimeKey: String,
-        presetKey: String
-    ): String {
-        directory.mkdirs()
-        val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "img"
-        val destination = File(directory, "$filePrefix.$extension")
-        directory.listFiles()?.filter { it.name.startsWith("$filePrefix.") && it != destination }?.forEach(File::delete)
-        context.contentResolver.openInputStream(sourceUri).use { input ->
-            requireNotNull(input) { "Cannot open the selected image." }
-            FileOutputStream(destination).use(input::copyTo)
-        }
-        getPrefs(context).edit()
-            .putString(pathKey, destination.absolutePath)
-            .putString(mimeKey, mimeType)
-            .remove(presetKey)
-            .apply()
-        avatarChangeTick++
-        return destination.absolutePath
-    }
+    suspend fun clearGroupAvatar(context: Context, groupId: Long) =
+        CloudMediaRepository.setPreset(context, Kind.GROUP, groupId, null)
 
     fun getWalletCardImagePath(context: Context, walletId: Long): String? =
         getPrefs(context).getString(KEY_WALLET_CARD_IMAGE_PREFIX + walletId, null)
@@ -434,22 +434,49 @@ object AppSettings {
     fun getWalletCardMimeType(context: Context, walletId: Long): String? =
         getPrefs(context).getString(KEY_WALLET_CARD_MIME_PREFIX + walletId, null)
 
-    fun saveWalletCardMedia(context: Context, walletId: Long, sourceUri: android.net.Uri, mimeType: String?): String {
-        val cardsDir = File(context.filesDir, "wallet_cards").apply { mkdirs() }
-        val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
-            ?: if (mimeType?.startsWith("video/") == true) "mp4" else "img"
-        val destination = File(cardsDir, "wallet_card_${walletId}.$extension")
-        cardsDir.listFiles()?.filter { it.name.startsWith("wallet_card_${walletId}.") && it != destination }?.forEach(File::delete)
-        context.contentResolver.openInputStream(sourceUri).use { input ->
-            requireNotNull(input) { "Cannot open the selected media." }
-            FileOutputStream(destination).use(input::copyTo)
+    suspend fun saveWalletCardMedia(context: Context, walletId: Long, sourceUri: android.net.Uri, mimeType: String?): String =
+        CloudMediaRepository.save(context, Kind.WALLET, walletId, sourceUri, mimeType)
+
+    fun cachedMediaPath(context: Context, kind: Kind, id: Long): String? = when (kind) {
+        Kind.PROFILE -> getUserAvatarPath(context, id)
+        Kind.GROUP -> getGroupAvatarPath(context, id)
+        Kind.WALLET -> getWalletCardImagePath(context, id)
+    }
+
+    fun cachedMediaMime(context: Context, kind: Kind, id: Long): String? = when (kind) {
+        Kind.PROFILE -> getUserAvatarMimeType(context, id)
+        Kind.GROUP -> getGroupAvatarMimeType(context, id)
+        Kind.WALLET -> getWalletCardMimeType(context, id)
+    }
+
+    fun cachedMediaPreset(context: Context, kind: Kind, id: Long): String? = when (kind) {
+        Kind.PROFILE -> getUserAvatarPreset(context, id)
+        Kind.GROUP -> getGroupAvatarPreset(context, id)
+        Kind.WALLET -> null
+    }
+
+    fun cloudMediaVersion(context: Context, kind: Kind, id: Long): String? =
+        getPrefs(context).getString("cloud_media_version_${kind.folder}_$id", null)
+
+    fun cacheCloudMedia(context: Context, kind: Kind, id: Long, path: String?, mime: String?, preset: String?, version: String) {
+        val previousPath = cachedMediaPath(context, kind, id)
+        val changed = previousPath != path || cachedMediaMime(context, kind, id) != mime ||
+            cachedMediaPreset(context, kind, id) != preset || cloudMediaVersion(context, kind, id) != version
+        val keys = when (kind) {
+            Kind.PROFILE -> Triple(KEY_AVATAR_PATH_PREFIX, KEY_AVATAR_MIME_PREFIX, KEY_AVATAR_PRESET_PREFIX)
+            Kind.GROUP -> Triple(KEY_GROUP_AVATAR_PATH_PREFIX, KEY_GROUP_AVATAR_MIME_PREFIX, KEY_GROUP_AVATAR_PRESET_PREFIX)
+            Kind.WALLET -> Triple(KEY_WALLET_CARD_IMAGE_PREFIX, KEY_WALLET_CARD_MIME_PREFIX, "unused_wallet_preset_")
         }
         getPrefs(context).edit()
-            .putString(KEY_WALLET_CARD_IMAGE_PREFIX + walletId, destination.absolutePath)
-            .putString(KEY_WALLET_CARD_MIME_PREFIX + walletId, mimeType)
+            .putString(keys.first + id, path)
+            .putString(keys.second + id, mime)
+            .putString(keys.third + id, preset)
+            .putString("cloud_media_version_${kind.folder}_$id", version)
             .apply()
-        walletCardImageChangeTick++
-        return destination.absolutePath
+        if (changed) {
+            if (kind == Kind.WALLET) walletCardImageChangeTick++ else avatarChangeTick++
+        }
+        if (previousPath != null && previousPath != path) File(previousPath).delete()
     }
 
     fun getSelectedWalletId(context: Context, userId: Long): Long? =
@@ -476,37 +503,22 @@ object AppSettings {
         getPrefs(context).edit().putBoolean(KEY_WALLET_INCLUDE_SAVINGS_PREFIX + walletId, include).apply()
     }
 
-    fun saveWalletCardBitmap(context: Context, walletId: Long, bitmap: Bitmap): String {
-        val cardsDir = File(context.filesDir, "wallet_cards")
-        if (!cardsDir.exists()) cardsDir.mkdirs()
-        val file = File(cardsDir, "wallet_card_${walletId}.jpg")
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        val path = file.absolutePath
-        getPrefs(context).edit().putString(KEY_WALLET_CARD_IMAGE_PREFIX + walletId, path).apply()
-        walletCardImageChangeTick++
-        return path
-    }
+    suspend fun saveWalletCardBitmap(context: Context, walletId: Long, bitmap: Bitmap): String =
+        CloudMediaRepository.saveBitmap(context, Kind.WALLET, walletId, bitmap)
 
-    fun clearWalletCardImage(context: Context, walletId: Long) {
-        val prefs = getPrefs(context)
-        val path = prefs.getString(KEY_WALLET_CARD_IMAGE_PREFIX + walletId, null)
-        path?.let(::File)?.delete()
-        File(context.filesDir, "wallet_cards").listFiles()
-            ?.filter { it.name.startsWith("wallet_card_${walletId}.") }
-            ?.forEach(File::delete)
-        prefs.edit()
-            .remove(KEY_WALLET_CARD_IMAGE_PREFIX + walletId)
-            .remove(KEY_WALLET_CARD_MIME_PREFIX + walletId)
-            .apply()
-        walletCardImageChangeTick++
-    }
+    suspend fun clearWalletCardImage(context: Context, walletId: Long) =
+        CloudMediaRepository.setPreset(context, Kind.WALLET, walletId, null)
 
     fun loadBitmap(path: String?): Bitmap? {
         if (path.isNullOrBlank()) return null
         val file = File(path)
         if (!file.exists()) return null
         return try {
-            BitmapFactory.decodeFile(file.absolutePath)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
+            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
         } catch (_: Exception) {
             null
         }

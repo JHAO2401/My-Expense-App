@@ -12,15 +12,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import com.example.myexpenseapp.ui.components.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.example.myexpenseapp.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.example.myexpenseapp.ui.components.mooOnBackground
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.myexpenseapp.data.entity.AppUser
+import com.example.myexpenseapp.data.preferences.tr
 import com.example.myexpenseapp.ui.theme.ExpenseLavender
 import com.example.myexpenseapp.ui.theme.ExpenseTheme
 
@@ -35,6 +37,7 @@ internal fun PlaceholderScreen(
     navItems: List<ExpenseNavItem>,
     onBottomNavItem: (Int) -> Unit,
     onCenterAction: () -> Unit,
+    onQrScanAction: () -> Unit = {},
     onLogout: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -42,7 +45,7 @@ internal fun PlaceholderScreen(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(ExpenseLavender)
+                .mooOnBackground()
         ) {
             Column(
                 modifier = Modifier
@@ -54,13 +57,13 @@ internal fun PlaceholderScreen(
                 verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
                 ScreenHeader(title = title, subtitle = subtitle, icon = icon)
-                EmptyState(icon = icon, title = "Your $title space", body = body)
+                EmptyState(icon = icon, title = tr("Your $title space","你的$title"+"空间"), body = body)
 
                 if (user != null) {
                     ExpenseCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Signed in as",
+                                text = tr("Signed in as","当前登录账号"),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -84,11 +87,11 @@ internal fun PlaceholderScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         ExpenseIcon(icon = ExpenseIcon.Logout, modifier = Modifier.padding(end = 8.dp), tint = Color.White)
-                        Text("Sign out")
+                        Text(tr("Sign out","退出登录"))
                     }
                 } else {
                     TextButton(onClick = onCenterAction, modifier = Modifier.fillMaxWidth()) {
-                        Text("Open quick add")
+                        Text(tr("Open quick add","快速添加"))
                     }
                 }
             }
@@ -103,6 +106,7 @@ internal fun PlaceholderScreen(
                     selectedIndex = selectedIndex,
                     onItemClick = onBottomNavItem,
                     onCenterClick = onCenterAction,
+                    onQrScanClick = onQrScanAction,
                     centerLabel = "Scan"
                 )
             }

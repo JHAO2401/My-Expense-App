@@ -20,11 +20,13 @@ data class Budget(
     val startDate: Long,
     val endDate: Long,
     val alertThreshold: Double = 0.8,
-    val periodType: BudgetPeriodType = BudgetPeriodType.MONTHLY
+    val periodType: BudgetPeriodType = BudgetPeriodType.MONTHLY,
+    val timeZoneId: String = java.util.TimeZone.getDefault().id
 )
 
-fun budgetPeriodBounds(periodType: BudgetPeriodType, timestamp: Long = System.currentTimeMillis()): Pair<Long, Long> {
-    val calendar = Calendar.getInstance().apply {
+fun budgetPeriodBounds(periodType: BudgetPeriodType, timestamp: Long = System.currentTimeMillis(),
+    timeZoneId: String = java.util.TimeZone.getDefault().id): Pair<Long, Long> {
+    val calendar = Calendar.getInstance(java.util.TimeZone.getTimeZone(timeZoneId)).apply {
         timeInMillis = timestamp
         set(Calendar.HOUR_OF_DAY, 0)
         set(Calendar.MINUTE, 0)

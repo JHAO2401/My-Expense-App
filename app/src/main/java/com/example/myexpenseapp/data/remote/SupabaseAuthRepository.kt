@@ -1,9 +1,13 @@
 package com.example.myexpenseapp.data.remote
 
+import android.content.Context
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import com.example.myexpenseapp.data.preferences.AppSettings
 import com.example.myexpenseapp.data.entity.AppUser
-import com.example.myexpenseapp.data.entity.UserRole
 import com.example.myexpenseapp.data.entity.Wallet
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import kotlinx.serialization.SerialName
@@ -34,9 +38,36 @@ object SupabaseAuthRepository {
         return loadCurrentAppUser()
     }
 
+    suspend fun resendSignupConfirmation(email: String) {
+        client.auth.resendEmail(OtpType.Email.SIGNUP, email)
+    }
+
     suspend fun currentAppUser(): AppUser? {
+        client.auth.awaitInitialization()
         if (client.auth.currentUserOrNull() == null) return null
         return loadCurrentAppUser()
+    }
+
+    suspend fun restoreAppUser(context: Context): AppUser? {
+        client.auth.awaitInitialization()
+        val authUser = client.auth.currentUserOrNull() ?: return null
+        return try {
+            loadCurrentAppUser().also { AppSettings.cacheAuthenticatedUser(context, authUser.id, it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (exception: Exception) {
+            // A temporary connection failure must not discard a valid saved session.
+            val networkFailure = generateSequence<Throwable>(exception) { it.cause }.any {
+                it is IOException || it is java.util.concurrent.TimeoutException ||
+                    it::class.simpleName?.contains("Timeout") == true
+            }
+            if (!networkFailure || client.auth.currentUserOrNull()?.id != authUser.id) throw exception
+            AppSettings.cachedAuthenticatedUser(context, authUser.id) ?: throw exception
+        }
+    }
+
+    fun rememberUser(context: Context, user: AppUser) {
+        client.auth.currentUserOrNull()?.id?.let { AppSettings.cacheAuthenticatedUser(context, it, user) }
     }
 
     suspend fun updatePassword(currentPassword: String, newPassword: String) {
@@ -53,7 +84,8 @@ object SupabaseAuthRepository {
     }
 
     suspend fun signOut() {
-        client.auth.signOut()
+        try { client.auth.signOut(io.github.jan.supabase.auth.SignOutScope.LOCAL) }
+        finally { client.auth.clearSession() }
     }
 
     private suspend fun loadCurrentAppUser(): AppUser {
@@ -66,21 +98,13 @@ object SupabaseAuthRepository {
             }
             .decodeSingle<CloudAppUser>()
 
-        if (!profile.isActive) {
-            client.auth.signOut()
-            error("This account is locked. Contact an admin to unlock it.")
-        }
-
         ensureDefaultWallet(profile.id)
         return AppUser(
             id = profile.id,
             email = profile.email,
             password = "",
             name = profile.name,
-            role = if (profile.role.equals("ADMIN", ignoreCase = true)) UserRole.ADMIN else UserRole.USER,
-            isActive = profile.isActive,
-            createdAt = profile.createdAt,
-            failedLoginAttempts = profile.failedLoginAttempts
+            createdAt = profile.createdAt
         )
     }
 
@@ -118,9 +142,6 @@ object SupabaseAuthRepository {
         @SerialName("authUserId") val authUserId: String,
         val email: String,
         val name: String,
-        val role: String,
-        @SerialName("is_active") val isActive: Boolean,
-        @SerialName("created_at") val createdAt: Long,
-        @SerialName("failed_login_attempts") val failedLoginAttempts: Int
+        @SerialName("created_at") val createdAt: Long
     )
 }

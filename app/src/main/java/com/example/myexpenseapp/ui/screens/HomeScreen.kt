@@ -1,10 +1,15 @@
 package com.example.myexpenseapp.ui.screens
 
+
 import com.example.myexpenseapp.data.preferences.tr
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import com.example.myexpenseapp.ui.components.MooOnMascot
+import com.example.myexpenseapp.ui.components.mooOnBackground
+import com.example.myexpenseapp.ui.components.mooOnLift
+import com.example.myexpenseapp.ui.theme.LocalMooOnPalette
+import com.example.myexpenseapp.data.preferences.AppearanceStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +24,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -29,35 +36,38 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Sensors
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import com.example.myexpenseapp.ui.components.AppAlertDialog as AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import androidx.compose.runtime.Composable
+import com.example.myexpenseapp.ui.components.RemoteContent
+import com.example.myexpenseapp.ui.components.RemoteLoadEffect
+import com.example.myexpenseapp.ui.components.SkeletonLayout
+import com.example.myexpenseapp.ui.components.rememberRemoteContentState
+import com.example.myexpenseapp.data.entity.TransactionTimeline
+import com.example.myexpenseapp.ui.components.TransactionDateHeader
+import com.example.myexpenseapp.ui.components.rememberTransactionClock
+import com.example.myexpenseapp.ui.components.transactionTime
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -66,6 +76,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myexpenseapp.data.entity.SocialAttention
+import com.example.myexpenseapp.data.entity.splitBillDocument
+import com.example.myexpenseapp.data.preferences.GroupActivityReadState
+import com.example.myexpenseapp.ui.components.LocalLiveChat
+import com.example.myexpenseapp.data.chat.LiveChatSnapshot
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.testTag
 import com.example.myexpenseapp.data.entity.AppUser
 import com.example.myexpenseapp.data.entity.Transaction
 import com.example.myexpenseapp.data.entity.UserNotification
@@ -81,7 +98,6 @@ import com.example.myexpenseapp.ui.theme.ExpenseGreenSoft
 import com.example.myexpenseapp.ui.theme.ExpenseOrange
 import com.example.myexpenseapp.ui.theme.ExpenseOrangeSoft
 import com.example.myexpenseapp.ui.theme.ExpensePurple
-import com.example.myexpenseapp.ui.theme.ExpensePurpleDark
 import com.example.myexpenseapp.ui.theme.ExpensePurpleSoft
 import com.example.myexpenseapp.ui.theme.ExpenseRed
 import com.example.myexpenseapp.ui.theme.ExpenseTheme
@@ -94,51 +110,69 @@ import kotlinx.coroutines.withContext
 @Composable
 fun HomeScreen(
     user: AppUser,
-    onAddTransaction: () -> Unit = {},
     onSplitBill: () -> Unit = {},
     onBottomNavItem: (Int) -> Unit = {},
     onScan: () -> Unit = {},
+    onScanQr: () -> Unit = {},
+    onReceiptCodeScan: (() -> Unit)? = null,
     onReports: () -> Unit = {},
+    onAddExpense: () -> Unit = {},
+    onAddCard: () -> Unit = {},
+    onCardSettings: (Long) -> Unit = {},
     onMyExpenses: () -> Unit = {},
+    onEditRecord: ((Long) -> Unit)? = null,
     onGroups: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     ExpenseTheme {
         val context = LocalContext.current
         val repo = remember(context) { ExpenseRepository.getInstance(context) }
-        val notificationScope = rememberCoroutineScope()
         var totalSpent by remember(user.id) { mutableStateOf(0.0) }
         var totalMoney by remember(user.id) { mutableStateOf(0.0) }
         var savingsTotal by remember(user.id) { mutableStateOf(0.0) }
         var walletChoices by remember(user.id) { mutableStateOf<List<com.example.myexpenseapp.data.entity.Wallet>>(emptyList()) }
         var selectedWalletId by remember(user.id) { mutableStateOf(AppSettings.getSelectedWalletId(context, user.id)) }
-        val walletImageTick = AppSettings.walletCardImageChangeTick
-        val activeWalletForCard = walletChoices.firstOrNull { it.id == selectedWalletId }
-            ?: walletChoices.firstOrNull { it.isDefault }
-            ?: walletChoices.firstOrNull()
-        val walletCardColor = activeWalletForCard?.color ?: AppSettings.getSelectedWalletColor(context, user.id)
-        val walletCardName = activeWalletForCard?.name ?: AppSettings.getSelectedWalletName(context, user.id) ?: tr("Wallet", "钱包")
-        val walletCardMedia = remember(selectedWalletId, walletImageTick) {
-            selectedWalletId?.let { id ->
-                AppSettings.getWalletCardImagePath(context, id) to AppSettings.getWalletCardMimeType(context, id)
-            }
-        }
-        val walletCardMotion = androidx.compose.animation.core.rememberInfiniteTransition(label = "wallet-card-motion")
-        val walletMotionAlpha by walletCardMotion.animateFloat(initialValue = 0.62f, targetValue = 0.98f, animationSpec = androidx.compose.animation.core.infiniteRepeatable(animation = tween(1500), repeatMode = androidx.compose.animation.core.RepeatMode.Reverse), label = "wallet-card-glow")
-        var showTotalMoney by remember(user.id) { mutableStateOf(false) }
-        var hideMoney by remember(user.id) { mutableStateOf(false) }
+        val pendingTransfer=remember(user.id) {repo.pendingWalletTransfer(user.id)}
         var recentTransactions by remember(user.id) { mutableStateOf<List<Transaction>>(emptyList()) }
         var recentTransactionCategories by remember(user.id) { mutableStateOf<Map<Long, String>>(emptyMap()) }
         var userNotifications by remember(user.id) { mutableStateOf<List<UserNotification>>(emptyList()) }
         var showNotifications by remember { mutableStateOf(false) }
-        var walletMenuExpanded by remember { mutableStateOf(false) }
+        val recordScope = rememberCoroutineScope()
+        val recordFeedback = com.example.myexpenseapp.ui.components.rememberAppFeedback()
+        var viewedRecordBill by remember { mutableStateOf<Transaction?>(null) }
+        var viewedRecordReceipt by remember { mutableStateOf<com.example.myexpenseapp.data.entity.SavedReceipt?>(null) }
+        var receiptsByTransaction by remember { mutableStateOf(emptyMap<Long, com.example.myexpenseapp.data.entity.SavedReceipt>()) }
+        LaunchedEffect(user.id, recentTransactions) {
+            receiptsByTransaction = com.example.myexpenseapp.data.entity.LocalReceipts.list(context, user.id)
+                .mapNotNull { receipt -> receipt.transactionId?.let { it to receipt } }.toMap()
+        }
+        val chat = LocalLiveChat.current
+        val chatState by chat?.state?.collectAsState() ?: remember { mutableStateOf(LiveChatSnapshot()) }
+        val groupReads = remember(context, user.id) { GroupActivityReadState(context, user.id) }
+        var unreadGroupBills by remember(user.id) { mutableIntStateOf(0) }
+        val attention = SocialAttention.from(userNotifications,chatState.unread,unreadGroupBillCount=unreadGroupBills)
+        suspend fun loadUnreadGroupBills(): Int = coroutineScope {
+            repo.getGroupsByUser(user.id).map { group -> async {
+                groupReads.unreadBillCount(group.id,repo.getGroupExpenses(group.id))
+            } }.sumOf {it.await()}
+        }
 
-        LaunchedEffect(showNotifications, user.id) {
-            if (showNotifications) {
-                val latest = withContext(Dispatchers.IO) { repo.getUserNotifications(user.id) }
-                userNotifications = latest
-                withContext(Dispatchers.IO) { repo.markUserNotificationsRead(user.id) }
-                userNotifications = latest.map { it.copy(isRead = true) }
+        LaunchedEffect(user.id) {
+            com.example.myexpenseapp.data.reminder.AchievementNotificationHelper.refresh(context,repo,user.id)
+        }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(user.id, lifecycle, showNotifications) {
+            if (showNotifications) return@LaunchedEffect
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var polls = 0
+                while (isActive) {
+                    delay(5_000)
+                    try {
+                        userNotifications = withContext(Dispatchers.IO) { repo.getUserNotifications(user.id) }
+                        if (++polls % 4 == 0) unreadGroupBills = withContext(Dispatchers.IO) { loadUnreadGroupBills() }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { }
+                }
             }
         }
 
@@ -153,68 +187,54 @@ fun HomeScreen(
         val profileAvatarPath = remember(user.id, avatarTick) { AppSettings.getUserAvatarPath(context, user.id) }
         val profileAvatarMime = remember(user.id, avatarTick) { AppSettings.getUserAvatarMimeType(context, user.id) }
 
-        LaunchedEffect(user.id) {
-            coroutineScope {
-                launch {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            val loadedTransactions = async { repo.getRecentTransactionsByUser(user.id) }
-                            val categoryNames = async { repo.getCategoriesForUser(user.id).associate { it.id to it.name } }
-                            loadedTransactions.await() to categoryNames.await()
-                        }
-                    }.onSuccess { (transactions, categoryNames) ->
-                        recentTransactions = transactions
-                        recentTransactionCategories = transactions.mapNotNull { transaction ->
-                            transaction.categoryId?.let { categoryId ->
-                                categoryNames[categoryId]?.let { categoryId to it }
-                            }
-                        }.toMap()
-                    }
-                }
-
-                launch {
-                    runCatching { withContext(Dispatchers.IO) { repo.getUserNotifications(user.id) } }
-                        .onSuccess { userNotifications = it }
-                }
-
-                launch {
-                    runCatching { withContext(Dispatchers.IO) { repo.getWalletsByUser(user.id) } }
-                        .onSuccess { loadedWallets ->
-                            walletChoices = loadedWallets
-                            val savedSelection = loadedWallets.firstOrNull { it.id == selectedWalletId }
-                            val resolvedWallet = savedSelection
-                                ?: loadedWallets.firstOrNull { it.isDefault }
-                                ?: loadedWallets.firstOrNull()
-                            if (resolvedWallet != null) {
-                                selectedWalletId = resolvedWallet.id
-                                AppSettings.setSelectedWallet(context, user.id, resolvedWallet.id, resolvedWallet.name, resolvedWallet.color)
-                            }
-                            val includedSavings = if (loadedWallets.any { it.includeSavingsInBalance }) savingsTotal else 0.0
-                            totalMoney = (loadedWallets.sumOf { it.balance } + includedSavings).coerceAtLeast(0.0)
-                        }
-                }
-
-                launch {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            repo.getSavingsGoalsByUser(user.id).sumOf { it.currentAmount }
-                        }
-                    }.onSuccess { saved ->
-                        savingsTotal = saved
-                        val includedSavings = if (walletChoices.any { it.includeSavingsInBalance }) saved else 0.0
-                        totalMoney = (walletChoices.sumOf { it.balance } + includedSavings).coerceAtLeast(0.0)
-                    }
-                }
-
-                launch {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            repo.getTotalExpense(user.id, 0L, System.currentTimeMillis())
-                        }
-                    }.onSuccess { totalSpent = it }
-                }
-            }
+        val activityClock = rememberTransactionClock(recentTransactions)
+        val visibleRecentTransactions = remember(recentTransactions, activityClock.longValue) {
+            TransactionTimeline.recent(recentTransactions, activityClock.longValue)
         }
+        val activityZone = java.time.ZoneId.systemDefault()
+        val recentDays = remember(visibleRecentTransactions, activityZone) {
+            TransactionTimeline.groupByDay(visibleRecentTransactions, activityZone)
+        }
+
+        val loadState = rememberRemoteContentState(user.id)
+        suspend fun loadHome() {
+            loadState.load(
+                fetch = {
+                    withContext(Dispatchers.IO) {
+                        coroutineScope {
+                            val walletRequest = async { repo.getWalletsByUser(user.id) }
+                            val savingsRequest = async { repo.getSavingsGoalsByUser(user.id).sumOf { it.currentAmount } }
+                            val spendingRequest = async { repo.getTotalExpense(user.id, 0L, System.currentTimeMillis()) }
+                            val activityRequest = async { repo.getRecentTransactionsByUser(user.id) }
+                            val categoryRequest = async { repo.getCategoriesForUser(user.id).associate { it.id to it.name } }
+                            val notificationRequest = async { repo.getUserNotifications(user.id) }
+                            val unreadBillsRequest = async { loadUnreadGroupBills() }
+                            HomeSnapshot(
+                                walletRequest.await(), savingsRequest.await(), spendingRequest.await(),
+                                activityRequest.await(), categoryRequest.await(), notificationRequest.await(), unreadBillsRequest.await()
+                            )
+                        }
+                    }
+                },
+                publish = { data ->
+                    walletChoices = data.wallets
+                    savingsTotal = data.savings
+                    totalSpent = data.spending
+                    recentTransactions = data.activity
+                    recentTransactionCategories = data.categories
+                    userNotifications = data.notifications
+                    unreadGroupBills = data.unreadGroupBills
+                    val selected = data.wallets.firstOrNull { it.id == selectedWalletId }
+                        ?: data.wallets.firstOrNull { it.isDefault } ?: data.wallets.firstOrNull()
+                    selectedWalletId = selected?.id
+                    selected?.let { AppSettings.setSelectedWallet(context, user.id, it.id, it.name, it.color) }
+                    val savings = if (data.wallets.any { it.includeSavingsInBalance }) data.savings else 0.0
+                    totalMoney = (data.wallets.sumOf { it.balance } + savings).coerceAtLeast(0.0)
+                    activityClock.longValue = System.currentTimeMillis()
+                }
+            )
+        }
+        RemoteLoadEffect(loadState) { loadHome() }
 
         val navItems = listOf(
             ExpenseNavItem("Home", ExpenseIcon.Home),
@@ -226,16 +246,17 @@ fun HomeScreen(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .mooOnBackground()
         ) {
+            RemoteContent(loadState, SkeletonLayout.HOME, waitForMedia = true) {
             LazyColumn(
                 modifier = Modifier
                     .widthIn(max = 960.dp)
                     .fillMaxSize()
                     .align(Alignment.TopCenter)
-                    .statusBarsPadding(),
+                    .statusBarsPadding().imePadding(),
                 contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 110.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Modern Fintech Header: User Avatar + Greeting + Date + Notification
                 item {
@@ -243,66 +264,29 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // User Avatar with online dot (clickable -> opens profile)
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clickable { onBottomNavItem(3) }
+                        com.example.myexpenseapp.ui.components.MooOnAvatarFrame(
+                            onClick={onBottomNavItem(3)},compact=true
                         ) {
-                            Surface(
-                                modifier = Modifier.fillMaxSize(),
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                border = androidx.compose.foundation.BorderStroke(1.5.dp, ExpensePurple)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    when {
-                                        profileAvatarMime == "image/gif" && profileAvatarPath != null -> {
-                                            WalletCardMedia(profileAvatarPath, profileAvatarMime, Modifier.fillMaxSize().clip(CircleShape))
-                                        }
-                                        avatarBitmap != null -> {
-                                            Image(
-                                                bitmap = avatarBitmap.asImageBitmap(),
-                                                contentDescription = "Avatar",
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .clip(CircleShape),
-                                                contentScale = ContentScale.Crop
-                                            )
-                                        }
-                                        avatarPreset != null -> {
-                                            Text(text = avatarPreset, fontSize = 22.sp)
-                                        }
-                                        else -> {
-                                            Text(
-                                                text = user.name.take(1).uppercase().ifBlank { "U" },
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    }
-                                }
+                            when {
+                                profileAvatarMime=="image/gif" && profileAvatarPath!=null ->
+                                    WalletCardMedia(profileAvatarPath,profileAvatarMime,Modifier.fillMaxSize().clip(CircleShape))
+                                avatarBitmap!=null -> Image(avatarBitmap.asImageBitmap(),tr("Avatar","头像"),
+                                    Modifier.fillMaxSize().clip(CircleShape),contentScale=ContentScale.Crop)
+                                avatarPreset!=null ->
+                                    com.example.myexpenseapp.ui.components.MooOnAvatarPreset(avatarPreset,size=26.dp)
+                                else -> MooOnMascot(Modifier.fillMaxSize().padding(2.dp))
                             }
-
-                            // Green status dot
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .align(Alignment.BottomEnd)
-                                    .background(ExpenseGreen, CircleShape)
-                                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
-                            )
                         }
 
                         Spacer(modifier = Modifier.width(12.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
+                            BasicText(
                                 text = "${tr("Hello", "你好")}, ${user.name.split(" ").firstOrNull() ?: ""} 👋",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground
+                                maxLines=1,softWrap=false,
+                                autoSize=TextAutoSize.StepBased(minFontSize=13.sp,maxFontSize=19.sp),
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight=FontWeight.ExtraBold,
+                                    color=MaterialTheme.colorScheme.onBackground)
                             )
                             Text(
                                 text = getFormattedDate(),
@@ -315,10 +299,11 @@ fun HomeScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .clickable { onBottomNavItem(3) },
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = androidx.compose.foundation.BorderStroke(1.2.dp,MaterialTheme.colorScheme.outline)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -329,351 +314,145 @@ fun HomeScreen(
                                     Text(
                                         text = AppSettings.currentCurrency.code,
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
 
-                            Surface(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clickable { showNotifications = true },
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Notifications,
-                                        contentDescription = "Notifications",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    if (userNotifications.any { !it.isRead }) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(top = 5.dp, end = 5.dp)
-                                                .size(9.dp)
-                                                .background(ExpenseRed, CircleShape)
-                                        )
-                                    }
-                                }
+                            HomeNotificationButton(com.example.myexpenseapp.data.entity.NotificationChannel.GENERAL.attentionCount(userNotifications)) {
+                                showNotifications=true
                             }
                         }
                     }
                 }
 
-                // Premium Fintech Card (Chip, Contactless wave, Balance with Currency, Quick Actions)
                 item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(26.dp),
-                        color = Color.Transparent,
-                        shadowElevation = 8.dp
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(210.dp)
-                                .clip(RoundedCornerShape(26.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = runCatching {
-                                            val colorHex = walletCardColor ?: return@runCatching listOf(Color(0xFF494650), Color(0xFF302E37))
-                                            val displayColorHex = if (colorHex == "#7048E8") "#7968F2" else colorHex
-                                            val base = Color(android.graphics.Color.parseColor(displayColorHex))
-                                            val deeper = when (colorHex) {
-                                                "#168AAD" -> Color(0xFF123B69)
-                                                "#B63D52" -> Color(0xFF5F173A)
-                                                "#2E9D72" -> Color(0xFF124C43)
-                                                "#7968F2", "#7048E8" -> Color(0xFF30285F)
-                                                else -> Color(0xFF302E37)
-                                            }
-                                            listOf(base, base.copy(alpha = 0.88f), deeper)
-                                        }.getOrDefault(listOf(Color(0xFF494650), Color(0xFF302E37)))
-                                    )
-                                )
-                                .clickable { showTotalMoney = !showTotalMoney }
-                        ) {
-                            walletCardMedia?.let { (mediaPath, mediaMime) ->
-                                WalletCardMedia(
-                                    path = mediaPath,
-                                    mimeType = mediaMime,
-                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(26.dp)).alpha(0.34f)
-                                )
-                                Box(
-                                    Modifier.fillMaxSize().clip(RoundedCornerShape(26.dp)).background(
-                                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.36f)))
-                                    )
-                                )
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (walletChoices.isNotEmpty()) {
+                            WalletTransferSection(user.id,walletChoices,selectedWalletId,pendingTransfer,onAddCard) {request->
+                                val result=withContext(Dispatchers.IO) {repo.transferBetweenWallets(user.id,request)}
+                                walletChoices=result.wallets
+                                val extra=if(result.wallets.any {it.includeSavingsInBalance})savingsTotal else 0.0
+                                totalMoney=(result.wallets.sumOf {it.balance}+extra).coerceAtLeast(0.0)
+                                userNotifications=(listOf(result.notice)+userNotifications).distinctBy {it.id}.filterNot {it.isDismissed}
                             }
-                            val cardDecoration = when (walletCardColor) {
-                                "#168AAD" -> "〰"
-                                "#B63D52" -> "☼"
-                                "#2E9D72" -> "❋"
-                                "#7968F2", "#7048E8" -> "✦"
-                                else -> ""
-                            }
-                            Column(Modifier.fillMaxSize().padding(16.dp)) {
-                                val activeWallet = walletChoices.firstOrNull { it.id == selectedWalletId }
-                                    ?: walletChoices.firstOrNull { it.isDefault }
-                                    ?: walletChoices.firstOrNull()
-                                // Card Top Row: Chip icon & Contactless wave icon
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        // Golden Chip Illustration
-                                        Surface(
-                                            modifier = Modifier.size(width = 34.dp, height = 26.dp),
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = Color(0xFFFFD54F)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .border(1.dp, Color(0xFFC69200), RoundedCornerShape(6.dp))
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = Icons.Outlined.Sensors,
-                                            contentDescription = "Contactless",
-                                            tint = Color.White.copy(alpha = 0.8f),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        if (cardDecoration.isNotEmpty()) Text(cardDecoration, color = Color.White.copy(alpha = walletMotionAlpha), fontSize = 23.sp)
-                                    }
-
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(max = 120.dp)) {
-                                            Text(activeWallet?.name ?: walletCardName, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(tr("WALLET CARD", "钱包卡"), color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        Box {
-                                            IconButton(onClick = { walletMenuExpanded = true }, modifier = Modifier.size(32.dp)) {
-                                                Icon(Icons.Outlined.Menu, contentDescription = tr("Choose wallet", "选择钱包"), tint = Color.White, modifier = Modifier.size(21.dp))
-                                            }
-                                            DropdownMenu(expanded = walletMenuExpanded, onDismissRequest = { walletMenuExpanded = false }) {
-                                                walletChoices.forEach { wallet ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(wallet.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                                        trailingIcon = if (wallet.id == selectedWalletId) ({ Text("✓", color = MaterialTheme.colorScheme.primary) }) else null,
-                                                        onClick = {
-                                                            walletMenuExpanded = false
-                                                            selectedWalletId = wallet.id
-                                                            AppSettings.setSelectedWallet(context, user.id, wallet.id, wallet.name, wallet.color)
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(12.dp))
-                                val rawWalletBalance = activeWallet?.let { it.balance + if (it.includeSavingsInBalance) savingsTotal else 0.0 } ?: totalMoney
-                                val activeWalletBalance = if (kotlin.math.abs(rawWalletBalance) < 0.005) 0.0 else rawWalletBalance
-                                val spendingAmount = kotlin.math.abs(totalSpent).let { if (it < 0.005) 0.0 else it }
-                                val spendingDisplay = "−${AppSettings.formatAmount(spendingAmount)}"
-                                val balanceDisplay = if (hideMoney) "${if (showTotalMoney) "" else "−"}${AppSettings.currentCurrency.symbol} ****" else if (showTotalMoney) AppSettings.formatAmount(activeWalletBalance) else spendingDisplay
-
-                                // Balance Row
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.Bottom
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = "${tr(if (showTotalMoney) "Total money" else "Total spending", if (showTotalMoney) "总余额" else "总支出")} (${AppSettings.currentCurrency.code})",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Color.White.copy(alpha = 0.8f)
-                                            )
-                                            IconButton(onClick = { hideMoney = !hideMoney }, modifier = Modifier.size(30.dp)) {
-                                                Icon(
-                                                    imageVector = if (hideMoney) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                                    contentDescription = if (hideMoney) "Show amounts" else "Hide amounts",
-                                                    tint = Color.White.copy(alpha = 0.9f),
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = balanceDisplay,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            style = MaterialTheme.typography.headlineLarge.copy(
-                                                fontSize = when {
-                                                    balanceDisplay.length > 18 -> 12.sp
-                                                    balanceDisplay.length > 14 -> 16.sp
-                                                    balanceDisplay.length > 11 -> 20.sp
-                                                    balanceDisplay.length > 9 -> 25.sp
-                                                    else -> MaterialTheme.typography.headlineLarge.fontSize
-                                                }
-                                            ),
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = if (showTotalMoney || activeWallet?.color == "#B63D52") Color.White else Color(0xFFFF8A8A)
-                                        )
-                                    }
-
-                                    val chartColor by animateColorAsState(
-                                        targetValue = if (showTotalMoney) Color(0xFF72F0B2) else Color(0xFFFF8A8A),
-                                        animationSpec = tween(450),
-                                        label = "balanceChartColor"
-                                    )
-                                    SmoothLineChart(
-                                        points = if (showTotalMoney) {
-                                            listOf(10f, 18f, 14f, 28f, 22f, 38f, 42f)
-                                        } else {
-                                            listOf(42f, 38f, 22f, 28f, 14f, 18f, 10f)
-                                        },
-                                        modifier = Modifier
-                                            .width(95.dp)
-                                            .height(55.dp),
-                                        lineColor = chartColor
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                // Action Buttons Row inside Card
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Button(
-                                        onClick = onAddTransaction,
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color.White,
-                                            contentColor = ExpensePurpleDark
-                                        )
-                                    ) {
-                                        ExpenseIcon(ExpenseIcon.Add, modifier = Modifier.size(16.dp), tint = ExpensePurpleDark)
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = tr("Add Expense", "添加支出"),
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-
-                                    Button(
-                                        onClick = onReports,
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color.White.copy(alpha = 0.22f),
-                                            contentColor = Color.White
-                                        )
-                                    ) {
-                                        ExpenseIcon(ExpenseIcon.Reports, modifier = Modifier.size(16.dp), tint = Color.White)
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(tr("Report", "报表"), fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, softWrap = false)
-                                    }
-                                }
-                            }
-                        }
+                            WalletCardCarousel(
+                                userId = user.id,
+                                wallets = walletChoices,
+                                selectedWalletId = selectedWalletId,
+                                totalMoney = totalMoney,
+                                savingsTotal = savingsTotal,
+                                totalSpent = totalSpent,
+                                onWalletSelected = { wallet ->
+                                    selectedWalletId = wallet.id
+                                    AppSettings.setSelectedWallet(context, user.id, wallet.id, wallet.name, wallet.color)
+                                },
+                                onAddExpense = onAddExpense,
+                                onCardSettings = { onCardSettings(it.id) },
+                                onAddCard = onAddCard
+                            )
+                            Text(tr("Hold a card to add another", "长按卡片可添加新卡"),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else EmptyWalletCard(onAddCard)
                     }
                 }
 
                 // Quick Access Section (Fintech Tiles)
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader(title = tr("Quick Access", "快捷功能"))
+                        SectionHeader(title = tr("Quick access", "快捷功能"))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             QuickAccessItem(
                                 label = tr("Records", "收支记录"),
                                 icon = ExpenseIcon.Receipt,
-                                background = ExpenseBlueSoft,
-                                tint = ExpenseBlue,
+                                background = MaterialTheme.colorScheme.primaryContainer,
+                                tint = MaterialTheme.colorScheme.primary,
                                 onClick = onMyExpenses,
                                 modifier = Modifier.weight(1f)
                             )
                             QuickAccessItem(
                                 label = tr("Groups", "群组"),
                                 icon = ExpenseIcon.Groups,
-                                background = ExpensePurpleSoft,
-                                tint = ExpensePurple,
+                                background = MaterialTheme.colorScheme.primaryContainer,
+                                tint = MaterialTheme.colorScheme.primary,
                                 onClick = onGroups,
+                                showUnread=attention.groups || attention.friends,unreadCount=attention.groupCount+attention.friendCount,unreadTag="home-groups-dot",
                                 modifier = Modifier.weight(1f)
                             )
                             QuickAccessItem(
                                 label = tr("Reports", "报表"),
                                 icon = ExpenseIcon.Reports,
-                                background = ExpenseGreenSoft,
-                                tint = ExpenseGreen,
+                                background = MaterialTheme.colorScheme.primaryContainer,
+                                tint = MaterialTheme.colorScheme.primary,
                                 onClick = onReports,
                                 modifier = Modifier.weight(1f)
                             )
                             QuickAccessItem(
                                 label = tr("Split Bill", "AA分账"),
-                                icon = ExpenseIcon.Groups,
-                                background = ExpenseCyanSoft,
-                                tint = ExpenseCyan,
+                                icon = ExpenseIcon.Swap,
+                                background = MaterialTheme.colorScheme.primaryContainer,
+                                tint = MaterialTheme.colorScheme.primary,
                                 onClick = onSplitBill,
+                                showUnread=attention.splits,unreadCount=attention.splitCount,unreadTag="home-split-dot",
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
                 }
 
-                // Recent Activity Section
+                // Activity is grouped by date and expires from Home after seven days.
                 item {
-                    SectionHeader(
-                        title = tr("Recent Activity", "近期动态"),
-                        action = if (recentTransactions.isNotEmpty()) tr("See All >", "查看全部 >") else null,
-                        onAction = onMyExpenses
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        SectionHeader(
+                            title = tr("Recent Activity", "近期动态"),
+                            action = tr("View all", "查看全部"),
+                            onAction = onMyExpenses
+                        )
+                        Text(
+                            tr("Last 7 days", "最近7天"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
-                if (recentTransactions.isEmpty()) {
+                if (visibleRecentTransactions.isEmpty()) {
                     item {
                         EmptyState(
                             icon = ExpenseIcon.Receipt,
-                            title = tr("No transactions yet", "暂无交易记录"),
-                            body = tr("Your spending records will appear here as you add expenses or scan receipts.", "添加支出或扫描小票后，您的消费记录将显示在这里。")
+                            title = tr("No activity in the last 7 days", "最近7天暂无记录"),
+                            body = tr("Open Records to view your full history, or add a new transaction.", "完整历史可在 Records 查看，也可以添加一笔新记录。")
                         )
                     }
                 } else {
-                    items(recentTransactions.take(5), key = { it.id }) { tx ->
-                        RecentActivityRow(
-                            title = recentTransactionCategories[tx.categoryId]?.let { name ->
-              when (name.trim().lowercase()) {
-                  "food & dining" -> tr("Food & Dining", "餐饮")
-                  "bills" -> tr("Bills", "账单")
-                  "shopping" -> tr("Shopping", "购物")
-                  "transport" -> tr("Transport", "交通")
-                  "lifestyle" -> tr("Lifestyle", "生活")
-                  else -> name
-              }
-          } ?: tx.note?.takeIf { it.isNotBlank() }
-              ?: if (tx.type == com.example.myexpenseapp.data.entity.TransactionType.INCOME) tr("Income", "收入") else tr("Expense", "支出"),
-                            subtitle = formatDate(tx.date),
-                            amount = "${if (tx.type == com.example.myexpenseapp.data.entity.TransactionType.EXPENSE) "-" else "+"} ${AppSettings.formatAmount(tx.amount)}",
-                            icon = if (tx.type == com.example.myexpenseapp.data.entity.TransactionType.EXPENSE) ExpenseIcon.Restaurant else ExpenseIcon.ArrowUp,
-                            tint = if (tx.type == com.example.myexpenseapp.data.entity.TransactionType.EXPENSE) ExpenseOrange else ExpenseGreen,
-                            background = if (tx.type == com.example.myexpenseapp.data.entity.TransactionType.EXPENSE) ExpenseOrangeSoft else ExpenseGreenSoft
-                        )
+                    recentDays.forEach { day ->
+                        items(day.records, key = { it.id }) { tx ->
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (tx.id == day.records.first().id) TransactionDateHeader(day)
+                                val title = recentTransactionCategories[tx.categoryId]?.let { name ->
+                                    translatedCategoryName(name)
+                                } ?: if (tx.type == com.example.myexpenseapp.data.entity.TransactionType.INCOME) tr("Income", "收入") else tr("Expense", "支出")
+                                TransactionRecordCard(tx, title,
+                                    if (tx.type == com.example.myexpenseapp.data.entity.TransactionType.EXPENSE) "receipt" else "attach_money",
+                                    receiptsByTransaction[tx.id],
+                                    onViewBill = { viewedRecordBill = tx }, onViewReceipt = { viewedRecordReceipt = it },
+                                    onEdit = { onEditRecord?.invoke(tx.id) ?: onMyExpenses() },
+                                    onDelete = {
+                                        recordFeedback.launch(recordScope, tr("Transaction deleted", "交易已删除")) {
+                                            withContext(Dispatchers.IO) { repo.deleteTransaction(tx.id) }
+                                            loadState.invalidate()
+                                        }
+                                    })
+                            }
+                        }
                     }
                 }
+            }
+
             }
 
             // Bottom Navigation Bar
@@ -687,205 +466,68 @@ fun HomeScreen(
                     selectedIndex = 0,
                     onItemClick = onBottomNavItem,
                     onCenterClick = onScan,
+                    onQrScanClick = onScanQr,
+                    onReceiptCodeScanClick = onReceiptCodeScan,
                     centerLabel = "Scan"
                 )
             }
 
-            if (showNotifications) {
-                AlertDialog(
-                    onDismissRequest = { showNotifications = false },
-                    title = { Text(tr("Notifications", "通知")) },
-                    text = {
-                        if (userNotifications.isEmpty()) {
-                            Text(tr("You’re all caught up. New updates will appear here.", "目前没有新通知，有更新时会显示在这里。"))
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.heightIn(max = 380.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(userNotifications, key = { it.id }) { notification ->
-                                    val title: String
-                                    val message: String
-                                    when (notification.type) {
-                                        "TRANSACTION_REPORTED" -> {
-                                            title = tr("Transaction reported", "交易已被举报")
-                                            message = tr(
-                                                "One of your transactions was reported for review (${notification.reportCount}/3).",
-                                                "你的一笔交易被举报并提交审核（${notification.reportCount}/3）。"
-                                            )
-                                        }
-                                        "ACCOUNT_BLOCKED" -> {
-                                            title = tr("Account locked", "账号已锁定")
-                                            message = tr(
-                                                "Your account was locked after 3 different transactions were reported.",
-                                                "你有 3 笔不同交易被举报，账号已锁定。"
-                                            )
-                                        }
-                                        else -> {
-                                            title = notification.title.ifBlank { tr("Account update", "账号通知") }
-                                            message = notification.message.ifBlank {
-                                                tr("There is an update to your account.", "你的账号有新通知。")
-                                            }
-                                        }
-                                    }
-                                    SwipeToDeleteItem(
-                                        itemKey = notification.id,
-                                        onDelete = {
-                                            userNotifications = userNotifications.filterNot { it.id == notification.id }
-                                            notificationScope.launch {
-                                                withContext(Dispatchers.IO) {
-                                                    repo.deleteUserNotification(notification.id, user.id)
-                                                }
-                                            }
-                                        }
-                                    ) { cardModifier ->
-                                        Surface(
-                                            modifier = cardModifier,
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalAlignment = Alignment.Top
-                                            ) {
-                                                NotificationIconBadge(notification.type)
-                                                Spacer(Modifier.width(12.dp))
-                                                Column(
-                                                    modifier = Modifier.weight(1f),
-                                                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                                                ) {
-                                                    Text(
-                                                        title,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 2
-                                                    )
-                                                    Text(
-                                                        message,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                    Text(
-                                                        java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault())
-                                                            .format(java.util.Date(notification.createdAt)),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showNotifications = false }) {
-                            Text(tr("OK", "确定"))
-                        }
-                    }
-                )
+            viewedRecordReceipt?.let { receipt ->
+                SavedReceiptDialog(receipt, onClose = { viewedRecordReceipt = null })
             }
+            viewedRecordBill?.let { tx ->
+                tx.splitBill?.splitBillDocument()?.let { document ->
+                    SavedSplitBillDialog(document, user.id, onClose = { viewedRecordBill = null },
+                        groupExpenseId = tx.groupExpenseId, onChanged = { loadState.invalidate() })
+                }
+            }
+            if (showNotifications) AccountNotificationsDialog(user.id,
+                onClose = { showNotifications = false }, onChanged = { userNotifications = it })
         }
     }
 }
+
+private data class HomeSnapshot(
+    val wallets: List<com.example.myexpenseapp.data.entity.Wallet>,
+    val savings: Double,
+    val spending: Double,
+    val activity: List<Transaction>,
+    val categories: Map<Long, String>,
+    val notifications: List<UserNotification>,
+    val unreadGroupBills: Int
+)
 
 private fun getFormattedDate(): String {
-    return java.text.SimpleDateFormat("EEEE, dd MMM", java.util.Locale.US).format(java.util.Date())
-}
-
-private fun formatDate(timestamp: Long): String {
-    return java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.US).format(java.util.Date(timestamp))
+    return AppSettings.formatDateTime(System.currentTimeMillis(),"EEEE, dd MMM")
 }
 
 @Composable
-private fun QuickAccessItem(
-    label: String,
-    icon: ExpenseIcon,
-    background: Color,
-    tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+internal fun QuickAccessItem(
+    label: String,icon: ExpenseIcon,background: Color,tint: Color,onClick: ()->Unit,
+    modifier: Modifier=Modifier,showUnread: Boolean=false,unreadTag: String="quick-access-dot",
+    unreadCount: Int=if(showUnread)1 else 0
 ) {
-    Surface(
-        modifier = modifier
-            .padding(horizontal = 4.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            IconBadge(icon = icon, background = background, tint = tint, size = 46.dp)
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-        }
-    }
-}
-
-@Composable
-private fun RecentActivityRow(
-    title: String,
-    subtitle: String,
-    amount: String,
-    icon: ExpenseIcon,
-    tint: Color,
-    background: Color
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconBadge(icon = icon, background = background, tint = tint, size = 44.dp)
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    val p=LocalMooOnPalette.current
+    val badge=if(p.style==AppearanceStyle.MACARON)when(icon) {
+        ExpenseIcon.Groups->Color(0xFFFFE6AF)
+        ExpenseIcon.Reports->Color(0xFFCEF0DF)
+        ExpenseIcon.Swap->Color(0xFFD5E7FB)
+        else->Color(0xFFEDD7F6)
+    } else p.highlight
+    val height=with(androidx.compose.ui.platform.LocalDensity.current){MaterialTheme.typography.labelSmall.lineHeight.toDp()}+64.dp
+    Surface(modifier.height(height).mooOnLift(18f).clip(RoundedCornerShape(18.dp)).clickable(onClick=onClick),
+        shape=RoundedCornerShape(18.dp),color=p.surface,border=androidx.compose.foundation.BorderStroke(1.3.dp,p.line)) {
+        Column(Modifier.padding(horizontal=4.dp,vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,
+            verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Box {
+                IconBadge(icon,badge,if(p.style.dark && p.style!=AppearanceStyle.COCOA)p.accent else p.ink,size=38.dp)
+                if(showUnread)SocialUnreadDot(tr("Unread activity","有未读内容"),
+                    Modifier.align(Alignment.TopEnd).testTag(unreadTag),count=unreadCount)
             }
-            Text(
-                text = amount,
-                modifier = Modifier.width(116.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                maxLines = 1,
-                softWrap = false,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = when {
-                        amount.length > 18 -> 9.sp
-                        amount.length > 15 -> 10.sp
-                        amount.length > 13 -> 11.sp
-                        amount.length > 10 -> 13.sp
-                        else -> MaterialTheme.typography.titleMedium.fontSize
-                    }
-                ),
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            BasicText(label,Modifier.fillMaxWidth(),maxLines=2,
+                autoSize=TextAutoSize.StepBased(minFontSize=10.sp,maxFontSize=12.sp),
+                style=MaterialTheme.typography.labelSmall.copy(color=p.ink,fontWeight=FontWeight.Bold,
+                    textAlign=androidx.compose.ui.text.style.TextAlign.Center))
         }
     }
 }

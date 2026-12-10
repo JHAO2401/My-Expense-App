@@ -1,51 +1,66 @@
 package com.example.myexpenseapp.ui.screens
 
-import com.example.myexpenseapp.data.preferences.tr
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.foundation.BorderStroke
+import com.example.myexpenseapp.ui.components.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.PaddingValues
+import com.example.myexpenseapp.ui.components.readableIconColour
+import com.example.myexpenseapp.ui.components.MooOnFlourish
+import com.example.myexpenseapp.ui.components.mooOnLift
+import com.example.myexpenseapp.ui.theme.LocalMooOnPalette
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import com.example.myexpenseapp.ui.components.MooOnActionLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.PI
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.CardGiftcard
+import androidx.compose.material.icons.outlined.Pets
+import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -71,7 +86,7 @@ import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Receipt
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.outlined.Search
@@ -82,9 +97,9 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.Work
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,6 +107,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,15 +117,32 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.myexpenseapp.data.preferences.tr
 import com.example.myexpenseapp.ui.theme.ExpenseBlue
 import com.example.myexpenseapp.ui.theme.ExpenseInk
-import com.example.myexpenseapp.ui.theme.ExpenseRed
 import com.example.myexpenseapp.ui.theme.ExpensePurple
+import com.example.myexpenseapp.ui.theme.ExpenseRed
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 internal enum class ExpenseIcon {
@@ -141,6 +174,7 @@ internal enum class ExpenseIcon {
     Savings,
     Search,
     Logout,
+    Delete,
     Check,
     Close,
     Lock,
@@ -160,7 +194,11 @@ internal enum class ExpenseIcon {
     Flash,
     Crop,
     Gallery,
-    Work
+    Work,
+    Gift,
+    Pets,
+    Lifestyle,
+    Swap
 }
 
 internal data class ExpenseNavItem(
@@ -172,7 +210,7 @@ internal data class ExpenseNavItem(
 internal fun ExpenseIcon(
     icon: ExpenseIcon,
     modifier: Modifier = Modifier,
-    tint: Color = MaterialTheme.colorScheme.onSurface
+    tint: Color = LocalContentColor.current
 ) {
     Icon(
         imageVector = icon.toImageVector(),
@@ -186,7 +224,7 @@ private fun ExpenseIcon.toImageVector(): ImageVector = when (this) {
     ExpenseIcon.Wallet -> Icons.Outlined.AccountBalanceWallet
     ExpenseIcon.Home -> Icons.Outlined.Home
     ExpenseIcon.Groups -> Icons.Outlined.Groups
-    ExpenseIcon.Bills -> Icons.Outlined.ReceiptLong
+    ExpenseIcon.Bills -> Icons.AutoMirrored.Filled.ReceiptLong
     ExpenseIcon.Profile -> Icons.Outlined.Person
     ExpenseIcon.Dashboard -> Icons.Outlined.BarChart
     ExpenseIcon.Users -> Icons.Outlined.People
@@ -211,6 +249,7 @@ private fun ExpenseIcon.toImageVector(): ImageVector = when (this) {
     ExpenseIcon.Savings -> Icons.Outlined.Savings
     ExpenseIcon.Search -> Icons.Outlined.Search
     ExpenseIcon.Logout -> Icons.Outlined.Logout
+    ExpenseIcon.Delete -> Icons.Outlined.Delete
     ExpenseIcon.Check -> Icons.Outlined.CheckCircle
     ExpenseIcon.Close -> Icons.Outlined.Close
     ExpenseIcon.Lock -> Icons.Outlined.Lock
@@ -221,7 +260,7 @@ private fun ExpenseIcon.toImageVector(): ImageVector = when (this) {
     ExpenseIcon.Flight -> Icons.Outlined.Flight
     ExpenseIcon.Lightning -> Icons.Outlined.Bolt
     ExpenseIcon.Wifi -> Icons.Outlined.Wifi
-    ExpenseIcon.Sparkles -> Icons.Outlined.AutoAwesome
+    ExpenseIcon.Sparkles -> Icons.Outlined.Tune
     ExpenseIcon.Language -> Icons.Outlined.Language
     ExpenseIcon.Info -> Icons.Outlined.Info
     ExpenseIcon.PersonAdd -> Icons.Outlined.PersonAdd
@@ -231,22 +270,31 @@ private fun ExpenseIcon.toImageVector(): ImageVector = when (this) {
     ExpenseIcon.Crop -> Icons.Outlined.Crop
     ExpenseIcon.Gallery -> Icons.Outlined.Image
     ExpenseIcon.Work -> Icons.Outlined.Work
+    ExpenseIcon.Gift -> Icons.Outlined.CardGiftcard
+    ExpenseIcon.Pets -> Icons.Outlined.Pets
+    ExpenseIcon.Lifestyle -> Icons.Outlined.Spa
+    ExpenseIcon.Swap -> Icons.Outlined.SwapHoriz
 }
 
 @Composable
 internal fun IconBadge(
     icon: ExpenseIcon,
     background: Color,
-    tint: Color = MaterialTheme.colorScheme.primary,
-    size: Dp = 44.dp
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    size: Dp = 44.dp,
+    iconSize: Dp = (size * 0.55f).coerceIn(20.dp, 24.dp)
 ) {
+    val colors = MaterialTheme.colorScheme
+    val fill = com.example.myexpenseapp.ui.components.opaqueControlColour(background,colors.surface)
     Box(
-        modifier = Modifier
-            .size(size)
-            .background(background, CircleShape),
+        modifier = Modifier.size(size).background(fill, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        ExpenseIcon(icon = icon, modifier = Modifier.size(size * 0.48f), tint = tint)
+        ExpenseIcon(
+            icon = icon,
+            modifier = Modifier.size(iconSize),
+            tint = readableIconColour(tint,fill,colors.onSurface)
+        )
     }
 }
 
@@ -256,16 +304,12 @@ internal fun NotificationIconBadge(type: String, size: Dp = 42.dp) {
         "BILL_REMINDER" -> ExpenseIcon.Bills
         "BUDGET_REACHED" -> ExpenseIcon.Calendar
         "SAVINGS_GOAL_REACHED" -> ExpenseIcon.Savings
-        "TRANSACTION_REPORTED", "ACCOUNT_BLOCKED", "ADMIN_ACCOUNT_BLOCKED", "ACCOUNT_LOCKED", "ACCOUNT_UNLOCKED" -> ExpenseIcon.Lock
-        "GROUP_BLOCKED", "GROUP_UNBLOCKED" -> ExpenseIcon.Groups
         else -> ExpenseIcon.Notification
     }
     val tint = when (type) {
         "BILL_REMINDER" -> MaterialTheme.colorScheme.tertiary
         "BUDGET_REACHED" -> MaterialTheme.colorScheme.primary
-        "SAVINGS_GOAL_REACHED" -> Color(0xFF2E7D32)
-        "TRANSACTION_REPORTED", "ACCOUNT_BLOCKED", "ADMIN_ACCOUNT_BLOCKED", "ACCOUNT_LOCKED" -> MaterialTheme.colorScheme.error
-        "ACCOUNT_UNLOCKED", "GROUP_BLOCKED", "GROUP_UNBLOCKED" -> ExpenseBlue
+        "SAVINGS_GOAL_REACHED" -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.secondary
     }
     IconBadge(
@@ -279,19 +323,19 @@ internal fun NotificationIconBadge(type: String, size: Dp = 42.dp) {
 @Composable
 internal fun ExpenseCard(
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(24.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(22.dp),
     color: Color = MaterialTheme.colorScheme.surface,
     brush: Brush? = null,
     content: @Composable () -> Unit
 ) {
     Surface(
-        modifier = modifier
+        modifier = modifier.mooOnLift(22f)
             .then(if (brush == null) Modifier else Modifier.background(brush, shape)),
         shape = shape,
         color = if (brush == null) color else Color.Transparent,
         tonalElevation = 0.dp,
-        shadowElevation = 2.dp,
-        border = if (brush == null) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+        shadowElevation = 0.dp,
+        border = if (brush == null) androidx.compose.foundation.BorderStroke(1.2.dp, MaterialTheme.colorScheme.outlineVariant) else null,
         content = content
     )
 }
@@ -303,27 +347,7 @@ internal fun SectionHeader(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        if (action != null) {
-            Text(
-                text = action,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { onAction?.invoke() }
-            )
-        }
-    }
+    MooOnSectionHeader(title,action,onAction,modifier)
 }
 
 
@@ -334,103 +358,120 @@ internal fun ExpenseBottomBar(
     selectedIndex: Int,
     onItemClick: (Int) -> Unit,
     onCenterClick: () -> Unit,
+    onQrScanClick: () -> Unit = {},
+    onReceiptCodeScanClick: (() -> Unit)? = null,
     centerLabel: String = "Scan"
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val barWidth = if (maxWidth >= 840.dp) 560.dp else maxWidth
-        ExpenseCard(
-        modifier = Modifier
-            .widthIn(max = barWidth)
-            .fillMaxWidth()
-            .align(Alignment.Center)
-            .padding(horizontal = if (maxWidth >= 840.dp) 0.dp else 16.dp, vertical = 12.dp),
-        shape = RoundedCornerShape(28.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(72.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            items.take(2).forEachIndexed { index, item ->
-                BottomBarItem(
-                    item = item,
-                    selected = selectedIndex == index,
-                    onClick = { onItemClick(index) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+    if (LocalNavigationManaged.current) return
+    var quickActionsExpanded by rememberSaveable { mutableStateOf(value = false) }
+    BackHandler(enabled = quickActionsExpanded) { quickActionsExpanded = false }
 
-            Box(
-                modifier = Modifier.width(70.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                FloatingActionButton(
-                    onClick = onCenterClick,
-                    modifier = Modifier.size(52.dp),
-                    containerColor = ExpensePurple,
-                    contentColor = Color.White,
-                    shape = CircleShape
-                ) {
-                    ExpenseIcon(icon = ExpenseIcon.Camera, modifier = Modifier.size(24.dp), tint = Color.White)
-                }
-            }
-
-            items.drop(2).forEachIndexed { offset, item ->
-                val index = offset + 2
-                BottomBarItem(
-                    item = item,
-                    selected = selectedIndex == index,
-                    onClick = { onItemClick(index) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        }
-    }
-}
-
-
-
-@Composable
-private fun BottomBarItem(
-    item: ExpenseNavItem,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val tint = if (selected) ExpensePurple else MaterialTheme.colorScheme.onSurfaceVariant
-    val displayLabel = when (item.label) {
-        "Home" -> tr("Home", "首页")
-        "Groups" -> tr("Groups", "群组")
-        "Bills" -> tr("Bills", "账单")
-        "Profile" -> tr("Profile", "我的")
-        "Dashboard" -> tr("Dashboard", "仪表盘")
-        "Users" -> tr("Users", "用户")
-        "Reports" -> tr("Reports", "报表")
-        "Scan" -> tr("Scan", "扫码")
-        "Add" -> tr("Add", "添加")
-        else -> item.label
-    }
-    Column(
-        modifier = modifier
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        ExpenseIcon(icon = item.icon, modifier = Modifier.size(22.dp), tint = tint)
-        Text(
-            text = displayLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = tint,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+    FloatingNavigation(items, selectedIndex, onItemClick = {
+        quickActionsExpanded = false
+        onItemClick(it)
+    }, actionLabel = if (quickActionsExpanded) tr("Close quick actions", "关闭快捷操作")
+        else if (centerLabel == "Scan") tr("Open quick actions", "打开快捷操作") else centerLabel,
+        expanded = quickActionsExpanded, onCenterClick = { quickActionsExpanded = !quickActionsExpanded },
+        centerText = if (centerLabel == "Scan") tr("Scan", "扫码") else centerLabel) {
+        QuickScanActions(
+            onScanReceipt = { quickActionsExpanded = false; onCenterClick() },
+            onScanQr = { quickActionsExpanded = false; (onReceiptCodeScanClick ?: onQrScanClick)() }
         )
     }
 }
 
+@Composable
+private fun QuickScanActions(
+    onScanReceipt: () -> Unit,
+    onScanQr: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = tr("Quick Actions", "快捷操作"),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = tr("Choose an action", "选择操作"),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                QuickScanAction(
+                    icon = ExpenseIcon.Receipt,
+                    title = tr("Scan Receipt", "扫描小票"),
+                    subtitle = tr("Auto scan", "自动扫描"),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = onScanReceipt
+                )
+                QuickScanAction(
+                    icon = ExpenseIcon.QrCode,
+                    title = tr("QR / Barcode", "二维码 / 条码"),
+                    subtitle = tr("Receipts & friends", "小票与好友"),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = onScanQr
+                )
+            }
+        }
+    }
+}
 
+@Composable
+private fun QuickScanAction(
+    icon: ExpenseIcon,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 104.dp).semantics { role = Role.Button },
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surfaceVariant,
+        contentColor = colors.onSurface
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+        ) {
+            ExpenseIcon(icon = icon, modifier = Modifier.size(24.dp), tint = colors.primary)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
 
 @Composable
 internal fun ScreenHeader(
@@ -443,24 +484,16 @@ internal fun ScreenHeader(
     onAction: (() -> Unit)? = null
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = modifier.fillMaxWidth().heightIn(min = 64.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        IconBadge(
-            icon = icon,
-            background = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-            tint = MaterialTheme.colorScheme.primary,
-            size = 48.dp
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -468,31 +501,27 @@ internal fun ScreenHeader(
             )
         }
         if (actionIcon != null) {
-            Surface(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clickable { onAction?.invoke() },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    ExpenseIcon(icon = actionIcon, modifier = Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurface)
-                    if (hasNotification) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 4.dp, end = 4.dp)
-                                .size(9.dp)
-                                .background(MaterialTheme.colorScheme.error, CircleShape)
-                        )
+            Box {
+                Surface(
+                    modifier = Modifier.size(48.dp).clickable { onAction?.invoke() },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        ExpenseIcon(actionIcon, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurface)
                     }
+                }
+                if (hasNotification) {
+                    SocialUnreadDot(
+                        tr("Unread activity", "有未读内容"),
+                        Modifier.align(Alignment.TopEnd),
+                        count = 1
+                    )
                 }
             }
         }
     }
 }
-
-
 
 @Composable
 internal fun MetricChip(
@@ -503,10 +532,10 @@ internal fun MetricChip(
 ) {
     Row(
         modifier = modifier
-            .background(tint.copy(alpha = 0.10f), RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         ExpenseIcon(icon = icon, modifier = Modifier.size(14.dp), tint = tint)
         Text(
@@ -533,7 +562,7 @@ internal fun EmptyState(
                 .fillMaxWidth()
                 .padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             IconBadge(
                 icon = icon,
@@ -544,7 +573,7 @@ internal fun EmptyState(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
@@ -562,10 +591,10 @@ internal fun EmptyState(
 internal fun BackButton(onClick: () -> Unit) {
     Surface(
         modifier = Modifier
-            .size(42.dp)
+            .size(48.dp)
             .clickable(onClick = onClick),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Box(contentAlignment = Alignment.Center) {
             ExpenseIcon(icon = ExpenseIcon.ArrowBack, modifier = Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurface)
@@ -580,7 +609,7 @@ internal fun FormLabel(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.Medium,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.padding(bottom = 8.dp)
     )
@@ -610,20 +639,20 @@ internal fun CategoryBars(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        color = if (selectedIndex == index) color.copy(alpha = 0.10f) else Color.Transparent,
+                        color = if (selectedIndex == index) com.example.myexpenseapp.ui.components.opaqueControlColour(color.copy(alpha = 0.10f),MaterialTheme.colorScheme.surface) else MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(12.dp)
                     )
                     .clickable { onItemClick(index) }
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(Modifier.size(9.dp).background(color, CircleShape))
                 Text(
                     text = label,
                     modifier = Modifier.width(82.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (selectedIndex == index) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (selectedIndex == index) FontWeight.Medium else FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Box(
@@ -643,7 +672,7 @@ internal fun CategoryBars(
                     text = "${(fraction * 100).toInt()}%",
                     modifier = Modifier.width(38.dp),
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     color = if (selectedIndex == index) color else MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -720,25 +749,25 @@ internal fun DonutChart(
         val selectedPercent = sections.getOrNull(selectedIndex)?.first?.let { (it * 100).toInt() }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = centerText,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (selectedLabel != null && selectedPercent != null) {
                 val selectedColor = sections[selectedIndex].second
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     shadowElevation = 4.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(Modifier.size(7.dp).background(selectedColor, CircleShape))
                         Text(
@@ -850,87 +879,19 @@ internal fun SmoothLineChart(
 }
 
 @Composable
-internal fun IncomeSpendingLineChart(
-    changes: List<Float>,
-    modifier: Modifier = Modifier,
-    incomeColor: Color,
-    spendingColor: Color,
-    selectedPointIndex: Int = -1,
-    onPointSelected: ((Int) -> Unit)? = null
-) {
-    val revealProgress = remember(changes) { Animatable(0f) }
-    LaunchedEffect(changes) {
-        revealProgress.snapTo(0f)
-        revealProgress.animateTo(1f, animationSpec = tween(durationMillis = 850))
-    }
-    Canvas(
-        modifier = modifier.pointerInput(changes) {
-            detectTapGestures { tap ->
-                if (changes.isNotEmpty() && size.width > 0f) {
-                    val index = (tap.x / size.width * changes.size).toInt().coerceIn(changes.indices)
-                    onPointSelected?.invoke(index)
-                }
-            }
-        }
-    ) {
-        val count = changes.size
-        val plotTop = size.height * 0.08f
-        val plotBottom = size.height * 0.92f
-        val plotHeight = plotBottom - plotTop
-        for (grid in 1..4) {
-            val y = plotTop + plotHeight * grid / 5f
-            drawLine(Color.White.copy(alpha = 0.045f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-        }
-        if (count == 0) return@Canvas
-
-        val balances = buildList {
-            var balance = 0f
-            add(balance)
-            changes.forEach { change ->
-                balance += change
-                add(balance)
-            }
-        }
-        val minValue = minOf(0f, balances.minOrNull() ?: 0f)
-        val maxValue = maxOf(0f, balances.maxOrNull() ?: 0f)
-        val range = (maxValue - minValue).coerceAtLeast(1f)
-        val coordinates = balances.mapIndexed { index, value ->
-            val x = index.toFloat() / count * size.width
-            val targetY = plotBottom - ((value - minValue) / range) * plotHeight
-            val centerY = size.height / 2f
-            Offset(x, centerY + (targetY - centerY) * revealProgress.value)
-        }
-        for (index in changes.indices) {
-            drawLine(
-                color = if (changes[index] >= 0f) incomeColor else spendingColor,
-                start = coordinates[index],
-                end = coordinates[index + 1],
-                strokeWidth = 3.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-        }
-        coordinates.forEachIndexed { index, point ->
-            val selected = if (selectedPointIndex >= 0) index == selectedPointIndex + 1 else index == coordinates.lastIndex
-            val color = if (index == 0) incomeColor else if (changes[index - 1] >= 0f) incomeColor else spendingColor
-            drawCircle(color, radius = if (selected) 5.dp.toPx() else 2.dp.toPx(), center = point)
-            if (selected) drawCircle(Color.White, radius = 1.8.dp.toPx(), center = point)
-        }
-    }
-}
-
-@Composable
 internal fun SwipeToDeleteItem(
-    itemKey: Long,
+    itemKey: Any,
     onDelete: () -> Unit,
     content: @Composable (Modifier) -> Unit
 ) {
     var offsetX by remember(itemKey) { mutableStateOf(0f) }
+    val remove by androidx.compose.runtime.rememberUpdatedState(onDelete)
     val density = LocalDensity.current
     val deleteThreshold = with(density) { 88.dp.toPx() }
     val revealWidth = with(density) { 116.dp.toPx() }
 
     Box(modifier = Modifier.fillMaxWidth()) {
-        Row(
+        if (offsetX != 0f) Row(
             modifier = Modifier
                 .matchParentSize()
                 .background(ExpenseRed, RoundedCornerShape(14.dp))
@@ -938,7 +899,7 @@ internal fun SwipeToDeleteItem(
             horizontalArrangement = if (offsetX < 0f) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(tr("Delete", "删除"), color = Color.White, fontWeight = FontWeight.Bold)
+            Text(tr("Delete", "删除"), color = Color.White, fontWeight = FontWeight.Medium)
         }
         content(
             Modifier
@@ -947,11 +908,14 @@ internal fun SwipeToDeleteItem(
                 .pointerInput(itemKey, deleteThreshold, revealWidth) {
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
                             offsetX = (offsetX + dragAmount).coerceIn(-revealWidth, revealWidth)
                         },
+                        onDragCancel = { offsetX = 0f },
                         onDragEnd = {
-                            if (kotlin.math.abs(offsetX) >= deleteThreshold) onDelete()
-                            else offsetX = 0f
+                            val shouldDelete = kotlin.math.abs(offsetX) >= deleteThreshold
+                            offsetX = 0f
+                            if (shouldDelete) remove()
                         }
                     )
                 }

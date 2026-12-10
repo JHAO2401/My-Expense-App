@@ -1,13 +1,25 @@
 package com.example.myexpenseapp.ui.screens
 
+import com.example.myexpenseapp.ui.components.*
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material3.Icon
+import androidx.compose.ui.window.DialogProperties
+
+import com.example.myexpenseapp.ui.components.rememberAppFeedback
+import com.example.myexpenseapp.ui.components.rememberFeedbackMessage
+import com.example.myexpenseapp.ui.components.FeedbackTone
+
 import com.example.myexpenseapp.data.preferences.tr
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +35,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -31,16 +42,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.example.myexpenseapp.ui.components.AppAlertDialog as AlertDialog
+import com.example.myexpenseapp.ui.components.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.example.myexpenseapp.ui.components.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.example.myexpenseapp.ui.components.TextButton
 import androidx.compose.runtime.Composable
+import com.example.myexpenseapp.ui.components.HeaderCreateButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddAlarm
+import com.example.myexpenseapp.ui.components.RemoteContent
+import com.example.myexpenseapp.ui.components.RemoteContentPhase
+import com.example.myexpenseapp.ui.components.RemoteLoadEffect
+import com.example.myexpenseapp.ui.components.SkeletonLayout
+import com.example.myexpenseapp.ui.components.rememberRemoteContentState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,26 +72,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.example.myexpenseapp.data.preferences.AppSettings
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.myexpenseapp.data.entity.AppUser
 import com.example.myexpenseapp.data.entity.CycleType
+import com.example.myexpenseapp.data.entity.BillSchedule
 import com.example.myexpenseapp.data.entity.RecurringBill
 import com.example.myexpenseapp.data.reminder.BillReminderScheduler
 import com.example.myexpenseapp.data.repository.ExpenseRepository
-import com.example.myexpenseapp.ui.theme.ExpenseLavender
 import com.example.myexpenseapp.ui.theme.ExpensePurple
 import com.example.myexpenseapp.ui.theme.ExpensePurpleSoft
-import com.example.myexpenseapp.ui.theme.ExpenseRedSoft
-import com.example.myexpenseapp.ui.theme.ExpenseTeal
-import com.example.myexpenseapp.ui.theme.ExpenseTealSoft
 import com.example.myexpenseapp.ui.theme.ExpenseTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -81,26 +103,39 @@ fun BillsScreen(
     onBack: () -> Unit = {},
     onBottomNavItem: (Int) -> Unit = {},
     onScan: () -> Unit = {},
+    onScanQr: () -> Unit = {},
+    onReceiptCodeScan: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     ExpenseTheme {
         val context = LocalContext.current
+        val dialogPickers=com.example.myexpenseapp.ui.components.rememberMooOnPickers()
         val repo = remember(context) { ExpenseRepository.getInstance(context) }
         val scope = rememberCoroutineScope()
+    val appFeedback = rememberAppFeedback()
 
-        var billsList by remember { mutableStateOf<List<RecurringBill>>(emptyList()) }
+        val lifecycleOwner = LocalLifecycleOwner.current
+        var billsList by remember(user.id) { mutableStateOf<List<RecurringBill>>(emptyList()) }
+        val loadState = rememberRemoteContentState(user.id)
+        var savingBill by remember { mutableStateOf(false) }
         var searchQuery by remember { mutableStateOf("") }
         var searchOpen by remember { mutableStateOf(false) }
         var showAddDialog by remember { mutableStateOf(false) }
         var editingBill by remember { mutableStateOf<RecurringBill?>(null) }
         var newBillName by remember { mutableStateOf("") }
         var newBillAmount by remember { mutableStateOf("") }
-        var dialogError by remember { mutableStateOf<String?>(null) }
-        var billActionError by remember { mutableStateOf<Pair<Long, String>?>(null) }
+        var dialogError by rememberFeedbackMessage(FeedbackTone.ERROR)
+        
         var busyBillId by remember { mutableStateOf<Long?>(null) }
         var deleteTarget by remember { mutableStateOf<RecurringBill?>(null) }
+        var billDetails by remember { mutableStateOf<RecurringBill?>(null) }
         var selectedDueDateTime by remember(editingBill?.id, showAddDialog) {
             mutableStateOf(editingBill?.nextDueDate ?: defaultReminderTime())
+        }
+        var selectedDayOfMonth by remember(editingBill?.id, showAddDialog) {
+            mutableStateOf(editingBill?.dayOfMonth ?: Calendar.getInstance().apply {
+                timeInMillis = selectedDueDateTime
+            }.get(Calendar.DAY_OF_MONTH))
         }
         var selectedCycleType by remember(editingBill?.id, showAddDialog) {
             mutableStateOf(editingBill?.cycleType ?: CycleType.MONTHLY)
@@ -128,18 +163,27 @@ fun BillsScreen(
             }
         }
 
-        val loadBills = {
-            scope.launch {
-                val dbBills = withContext(Dispatchers.IO) {
-                    repo.getBillsByUser(user.id)
-                }
-                billsList = dbBills
-                dbBills.filter { it.isActive }.forEach { BillReminderScheduler.schedule(context, it) }
-            }
+        suspend fun loadBills() {
+            loadState.load(
+                fetch = {
+                    withContext(Dispatchers.IO) {
+                        repo.getBillsByUser(user.id).mapNotNull {
+                            BillReminderScheduler.refreshSchedule(context, repo, it)
+                        }.sortedBy { it.nextDueDate }
+                    }
+                },
+                publish = { billsList = it }
+            )
         }
+        RemoteLoadEffect(loadState) { loadBills() }
 
-        LaunchedEffect(user.id) {
-            loadBills()
+        val nextDueDate = billsList.filter { it.isActive }.minOfOrNull { it.nextDueDate }
+        LaunchedEffect(user.id, lifecycleOwner, nextDueDate) {
+            if (nextDueDate == null) return@LaunchedEffect
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                delay((nextDueDate - System.currentTimeMillis() + 1_000L).coerceAtLeast(1_000L))
+                if (loadState.phase == RemoteContentPhase.READY) loadBills()
+            }
         }
 
         val filteredBills = billsList.filter { it.name.contains(searchQuery, ignoreCase = true) }
@@ -154,8 +198,9 @@ fun BillsScreen(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .mooOnBackground()
         ) {
+            RemoteContent(loadState, SkeletonLayout.BILLS, onBack = onBack) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -168,7 +213,7 @@ fun BillsScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (searchOpen) {
                             OutlinedTextField(
@@ -198,7 +243,7 @@ fun BillsScreen(
                                 text = tr("Bills", "账单"),
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Surface(
@@ -213,10 +258,18 @@ fun BillsScreen(
                                 }
                             }
                         }
+                        CreateActionButton(tr("Add bill", "添加账单"),
+                            {
+                                editingBill = null
+                                newBillName = ""
+                                newBillAmount = ""
+                                dialogError = null
+                                showAddDialog = true
+                            }, tag = "add-bill", icon = ExpenseIcon.Bills)
                     }
                 }
 
-                // Bill Items List
+                // Only show an empty state after a successful load.
                 if (filteredBills.isEmpty()) {
                     item {
                         EmptyState(
@@ -227,20 +280,59 @@ fun BillsScreen(
                     }
                 } else {
                     items(filteredBills, key = { it.id }) { bill ->
-                        ExpenseCard(modifier = Modifier.fillMaxWidth()) {
-                            Column {
+                        RecordActions(bill.name, listOf(
+                            RecordAction(tr("Edit", "编辑"), ExpenseIcon.Settings) {
+                                editingBill = bill
+                                newBillName = bill.name
+                                newBillAmount = String.format(Locale.US, "%.2f", AppSettings.convertFromBaseCurrency(bill.amount))
+                                dialogError = null
+                                showAddDialog = true
+                            },
+                            RecordAction(if (bill.isActive) tr("Stop", "停止") else tr("Start", "开始"), ExpenseIcon.Notification) {
+                                        if (busyBillId != bill.id) {
+                                            
+                                            busyBillId = bill.id
+                                            scope.launch {
+                                                try {
+                                                    val updatedBill = withContext(Dispatchers.IO) {
+                                                        repo.setBillActive(bill, !bill.isActive)
+                                                    } ?: throw IllegalStateException(tr(
+                                                        "This bill changed. Refresh and try again.",
+                                                        "账单已更改，请刷新后重试。"
+                                                    ))
+                                                    billsList = billsList.map { if (it.id == bill.id) updatedBill else it }
+                                                    appFeedback.success(if (updatedBill.isActive) tr("Reminder started", "提醒已开启") else tr("Reminder stopped", "提醒已停止"))
+                                                    runCatching {
+                                                        if (updatedBill.isActive) BillReminderScheduler.schedule(context, updatedBill)
+                                                        else BillReminderScheduler.cancel(context, bill.id)
+                                                    }
+                                                } catch (exception: Exception) {
+                                                    appFeedback.error(
+                                                        exception.message ?: tr("Could not change this reminder.", "无法更改此提醒。")
+                                                    )
+                                                } finally {
+                                                    busyBillId = null
+                                                }
+                                            }
+                                        }
+                            },
+                            RecordAction(tr("Delete", "删除"), ExpenseIcon.Delete, destructive = true) { deleteTarget = bill }
+                        ), enabled = busyBillId != bill.id, tag = "bill-record-" + bill.id,
+                            onOpen = { billDetails = bill }, openLabel = tr("View bill", "查看账单")) { interaction ->
+                            ExpenseCard(modifier = interaction.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Surface(
                                         modifier = Modifier.size(44.dp),
                                         shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Text(bill.avatar, style = MaterialTheme.typography.titleMedium)
+                                            CategoryGlyph(bill.avatar, Modifier.size(24.dp))
                                         }
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
@@ -252,20 +344,29 @@ fun BillsScreen(
                                             maxLines = 1
                                         )
                                         Text(
-                                            text = when (bill.cycleType) {
-                                                CycleType.DAILY -> tr("Daily reminder", "每日提醒")
-                                                CycleType.WEEKLY -> tr("Weekly reminder", "每周提醒")
-                                                CycleType.MONTHLY -> tr("Monthly reminder", "每月提醒")
-                                            } + if (bill.isActive) "" else " · ${tr("Paused", "已暂停")}",
+                                            text = buildAnnotatedString {
+                                                append(when (bill.cycleType) {
+                                                    CycleType.DAILY -> tr("Daily reminder", "每日提醒")
+                                                    CycleType.WEEKLY -> tr("Weekly reminder", "每周提醒")
+                                                    CycleType.MONTHLY -> tr("Monthly reminder", "每月提醒")
+                                                })
+                                                if (!bill.isActive) {
+                                                    withStyle(SpanStyle(
+                                                        color = MaterialTheme.colorScheme.error,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )) { append(" · ${tr("Paused", "已暂停")}") }
+                                                }
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFF504D57),
-                                            maxLines = 1
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2
                                         )
                                         Text(
-                                            text = "${tr("Next", "下次")} ${formatReminderDateTime(bill.nextDueDate)}",
+                                            text = if (bill.isActive) "${tr("Next", "下次")} ${formatReminderDateTime(bill.nextDueDate)}"
+                                                else tr("Reminders off", "暂停期间不提醒"),
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = Color(0xFF625F69),
-                                            maxLines = 1
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2
                                         )
                                     }
                                     Text(
@@ -276,133 +377,82 @@ fun BillsScreen(
                                         maxLines = 1
                                     )
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    BillActionButton(
-                                        label = tr("Edit", "编辑"),
-                                        color = Color(0xFF51418F),
-                                        background = Color(0xFFE9E2FF),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        billActionError = null
-                                        editingBill = bill
-                                        newBillName = bill.name
-                                        newBillAmount = String.format(Locale.US, "%.2f", AppSettings.convertFromBaseCurrency(bill.amount))
-                                        dialogError = null
-                                        showAddDialog = true
-                                    }
-                                    BillActionButton(
-                                        label = if (bill.isActive) tr("Stop", "停止") else tr("Start", "开始"),
-                                        color = Color(0xFF116149),
-                                        background = Color(0xFFD7F4E9),
-                                        modifier = Modifier.weight(1f),
-                                        loading = busyBillId == bill.id
-                                    ) {
-                                        if (busyBillId != bill.id) {
-                                            billActionError = null
-                                            busyBillId = bill.id
-                                            scope.launch {
-                                                try {
-                                                    val updatedBill = bill.copy(isActive = !bill.isActive)
-                                                    val updated = withContext(Dispatchers.IO) { repo.updateBill(updatedBill) }
-                                                    if (!updated) {
-                                                        throw IllegalStateException(tr("Bill status was not updated. Refresh and try again.", "账单状态未更新，请刷新后重试。"))
-                                                    }
-                                                    billsList = billsList.map { if (it.id == bill.id) updatedBill else it }
-                                                    runCatching {
-                                                        if (updatedBill.isActive) BillReminderScheduler.schedule(context, updatedBill)
-                                                        else BillReminderScheduler.cancel(context, bill.id)
-                                                    }
-                                                } catch (exception: Exception) {
-                                                    billActionError = bill.id to (
-                                                        exception.message ?: tr("Could not change this reminder.", "无法更改此提醒。")
-                                                    )
-                                                } finally {
-                                                    busyBillId = null
-                                                }
-                                            }
-                                        }
-                                    }
-                                    BillActionButton(
-                                        label = tr("Delete", "删除"),
-                                        color = Color(0xFFB3261E),
-                                        background = Color(0xFFFFE3E1),
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { deleteTarget = bill }
-                                    )
-                                }
-                                if (billActionError?.first == bill.id) {
-                                    Text(
-                                        text = billActionError?.second.orEmpty(),
-                                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                }
+
                             }
                         }
                     }
                 }
 
-                // Promo Reminder Banner Card
-                item {
-                    ExpenseCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(20.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                item { RecordGestureHint() }
+                // The header remains the single add entry once bills exist.
+                if (billsList.isEmpty() && searchQuery.isBlank()) {
+                    item {
+                        ExpenseCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceVariant
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = tr("Never miss a bill!", "再也不错过账单！"),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = tr("Set reminders for your bills.", "为您的定期账单设置提醒。"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Button(
-                                    onClick = {
-                                        editingBill = null
-                                        newBillName = ""
-                                        newBillAmount = ""
-                                        dialogError = null
-                                        showAddDialog = true
-                                    },
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = ExpensePurple)
-                                ) {
-                                    Text(tr("+ Add Bill", "+ 添加账单"), fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.padding(20.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = tr("Never miss a bill!", "再也不错过账单！"),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = tr("Set reminders for your bills.", "为您的定期账单设置提醒。"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Text(tr("Hold Add bill above to create a reminder", "长按上方添加账单来建立提醒"),
+                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 }
-                            }
 
-                            IconBadge(
-                                icon = ExpenseIcon.Notification,
-                                background = ExpensePurple.copy(alpha = 0.15f),
-                                tint = ExpensePurple,
-                                size = 64.dp
-                            )
+                                IconBadge(
+                                    icon = ExpenseIcon.Notification,
+                                    background = ExpensePurple.copy(alpha = 0.15f),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    size = 64.dp
+                                )
+                            }
                         }
                     }
                 }
             }
 
+            }
+
+            billDetails?.let { bill ->
+        BillReminderDetailsDialog(bill, onMarkDone = {
+            val updated = withContext(Dispatchers.IO) { repo.completeBillReminder(bill) }
+            if (updated == null) {
+                loadBills()
+                billDetails = billsList.firstOrNull { it.id == bill.id }
+                error(tr("This reminder changed. Check its date and try again.", "提醒已更改，请查看日期后重试。"))
+            }
+            billsList = billsList.map { if (it.id == bill.id) updated else it }.sortedBy { it.nextDueDate }
+            runCatching { BillReminderScheduler.schedule(context, updated) }
+            appFeedback.success(tr(
+                "Marked as done. Next: " + formatReminderDate(updated.nextDueDate),
+                "已完成，下次日期：" + formatReminderDate(updated.nextDueDate)
+            ))
+        }) { billDetails = null }
+    }
+
             if (showAddDialog) {
                 AlertDialog(
-                    onDismissRequest = { showAddDialog = false },
-                    title = { Text(if (editingBill == null) tr("Bill reminder", "账单提醒") else tr("Edit reminder", "编辑提醒"), fontWeight = FontWeight.Bold) },
+                    onDismissRequest = { if (!savingBill) showAddDialog = false },
+                    art=MooOnDialogArt.BILL,
+                    properties=DialogProperties(dismissOnBackPress=!savingBill,dismissOnClickOutside=!savingBill),
+                    title = { Text(if (editingBill == null) tr("Bill reminder", "账单提醒") else tr("Edit reminder", "编辑提醒"), fontWeight = FontWeight.Medium) },
                     text = {
                         Column(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
@@ -410,9 +460,9 @@ fun BillsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Surface(shape = CircleShape, color = ExpensePurpleSoft, modifier = Modifier.size(54.dp)) {
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(54.dp)) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Text(selectedAvatar, style = MaterialTheme.typography.headlineSmall)
+                                        CategoryGlyph(selectedAvatar, Modifier.size(24.dp))
                                     }
                                 }
                                 Button(
@@ -420,18 +470,18 @@ fun BillsScreen(
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = ExpensePurpleSoft,
-                                        contentColor = ExpensePurple
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
                                     )
                                 ) {
-                                    Text(tr("Choose avatar", "选择头像"), fontWeight = FontWeight.SemiBold)
+                                    Text(tr("Choose icon", "选择图标"), fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             if (showAvatarChoices) {
                                 BILL_AVATARS.chunked(4).forEach { rowAvatars ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
                                     ) {
                                         rowAvatars.forEach { avatar ->
                                             Surface(
@@ -440,11 +490,11 @@ fun BillsScreen(
                                                     showAvatarChoices = false
                                                 },
                                                 shape = CircleShape,
-                                                color = if (selectedAvatar == avatar) ExpensePurple.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
-                                                border = if (selectedAvatar == avatar) androidx.compose.foundation.BorderStroke(2.dp, ExpensePurple) else null
+                                                color = if (selectedAvatar == avatar) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                                border = if (selectedAvatar == avatar) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
-                                                    Text(avatar, style = MaterialTheme.typography.titleMedium)
+                                                    CategoryGlyph(avatar, Modifier.size(24.dp))
                                                 }
                                             }
                                         }
@@ -458,6 +508,7 @@ fun BillsScreen(
                                     dialogError = null
                                 },
                                 label = { Text(tr("Bill name", "账单名称")) },
+                                leadingIcon={ExpenseIcon(ExpenseIcon.Bills,Modifier.size(22.dp))},
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp)
@@ -469,12 +520,13 @@ fun BillsScreen(
                                     dialogError = null
                                 },
                                 label = { Text("${tr("Amount", "金额")} (${AppSettings.currentCurrency.symbol})") },
+                                leadingIcon={ExpenseIcon(ExpenseIcon.Wallet,Modifier.size(22.dp))},
                                 suffix = {
                                     billAmountMagnitudeLabel(newBillAmount.toDoubleOrNull())?.let { magnitude ->
                                         Text(
                                             text = magnitude,
                                             color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                 },
@@ -484,79 +536,28 @@ fun BillsScreen(
                                 shape = RoundedCornerShape(12.dp)
                             )
                             Text(tr("Repeat", "重复频率"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(
-                                    CycleType.DAILY to tr("Daily", "每日"),
-                                    CycleType.WEEKLY to tr("Weekly", "每周"),
-                                    CycleType.MONTHLY to tr("Monthly", "每月")
-                                ).forEach { (cycle, label) ->
-                                    Surface(
-                                        modifier = Modifier.weight(1f).clickable { selectedCycleType = cycle },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (selectedCycleType == cycle) ExpensePurple.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
-                                    ) {
-                                        Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                                            Text(label, fontWeight = FontWeight.SemiBold, color = if (selectedCycleType == cycle) ExpensePurple else MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                }
-                            }
+                            BillReminderFrequencySelector(selectedCycleType) {selectedCycleType=it}
                             Text(tr("Remind me", "提醒时间"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(
-                                    modifier = Modifier.weight(1f).clickable {
-                                        val date = Calendar.getInstance().apply { timeInMillis = selectedDueDateTime }
-                                        DatePickerDialog(
-                                            context,
-                                            { _, year, month, day ->
-                                                selectedDueDateTime = Calendar.getInstance().apply {
-                                                    timeInMillis = selectedDueDateTime
-                                                    set(Calendar.YEAR, year)
-                                                    set(Calendar.MONTH, month)
-                                                    set(Calendar.DAY_OF_MONTH, day)
-                                                }.timeInMillis
-                                            },
-                                            date.get(Calendar.YEAR),
-                                            date.get(Calendar.MONTH),
-                                            date.get(Calendar.DAY_OF_MONTH)
-                                        ).show()
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant
-                                ) {
-                                    Column(Modifier.padding(12.dp)) {
-                                        Text(tr("Date", "日期"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(formatReminderDate(selectedDueDateTime), fontWeight = FontWeight.SemiBold)
-                                    }
+                            BillReminderTimeFields(selectedDueDateTime,enabled=!savingBill,onDate={
+                                val date=Calendar.getInstance().apply {timeInMillis=selectedDueDateTime}
+                                dialogPickers.date(date.get(Calendar.YEAR),date.get(Calendar.MONTH),date.get(Calendar.DAY_OF_MONTH)) {year,month,day->
+                                    selectedDayOfMonth=day;dialogError=null
+                                    selectedDueDateTime=Calendar.getInstance().apply {
+                                        timeInMillis=selectedDueDateTime
+                                        set(Calendar.YEAR,year);set(Calendar.MONTH,month);set(Calendar.DAY_OF_MONTH,day)
+                                        set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)
+                                    }.timeInMillis
                                 }
-                                Surface(
-                                    modifier = Modifier.weight(1f).clickable {
-                                        val time = Calendar.getInstance().apply { timeInMillis = selectedDueDateTime }
-                                        TimePickerDialog(
-                                            context,
-                                            { _, hour, minute ->
-                                                selectedDueDateTime = Calendar.getInstance().apply {
-                                                    timeInMillis = selectedDueDateTime
-                                                    set(Calendar.HOUR_OF_DAY, hour)
-                                                    set(Calendar.MINUTE, minute)
-                                                    set(Calendar.SECOND, 0)
-                                                    set(Calendar.MILLISECOND, 0)
-                                                }.timeInMillis
-                                            },
-                                            time.get(Calendar.HOUR_OF_DAY),
-                                            time.get(Calendar.MINUTE),
-                                            false
-                                        ).show()
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant
-                                ) {
-                                    Column(Modifier.padding(12.dp)) {
-                                        Text(tr("Time", "时间"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(formatReminderTime(selectedDueDateTime), fontWeight = FontWeight.SemiBold)
-                                    }
+                            },onTime={
+                                val time=Calendar.getInstance().apply {timeInMillis=selectedDueDateTime}
+                                dialogPickers.time(time.get(Calendar.HOUR_OF_DAY),time.get(Calendar.MINUTE)) {hour,minute->
+                                    dialogError=null
+                                    selectedDueDateTime=Calendar.getInstance().apply {
+                                        timeInMillis=selectedDueDateTime;set(Calendar.HOUR_OF_DAY,hour);set(Calendar.MINUTE,minute)
+                                        set(Calendar.SECOND,0);set(Calendar.MILLISECOND,0)
+                                    }.timeInMillis
                                 }
-                            }
+                            })
                             if (Build.VERSION.SDK_INT >= 33 &&
                                 context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                             ) {
@@ -566,20 +567,7 @@ fun BillsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (dialogError != null) {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = ExpenseRedSoft
-                                ) {
-                                    Text(
-                                        text = dialogError.orEmpty(),
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.padding(8.dp)
-                                    )
-                                }
-                            }
+                            
                         }
                     },
                     confirmButton = {
@@ -587,29 +575,33 @@ fun BillsScreen(
                             onClick = {
                                 val nameTrimmed = newBillName.trim()
                                 val amount = newBillAmount.toDoubleOrNull()
-                                if (nameTrimmed.isBlank() || amount == null || amount <= 0.0) {
+                                if (nameTrimmed.isBlank() || amount == null || !amount.isFinite() || amount <= 0.0) {
                                     dialogError = tr("Enter a bill name and a valid amount greater than zero.", "请输入账单名称和大于零的有效金额。")
                                     return@Button
                                 }
-                                if (selectedDueDateTime <= System.currentTimeMillis()) {
-                                    dialogError = tr("Choose a reminder time in the future.", "请选择未来的提醒时间。")
+                                if (savingBill) return@Button
+                                reminderTimeError(selectedDueDateTime)?.let {
+                                    dialogError=it
                                     return@Button
                                 }
-                                val dueCalendar = Calendar.getInstance().apply { timeInMillis = selectedDueDateTime }
+                                val currentBill = editingBill
                                 val newBill = RecurringBill(
                                     userId = user.id,
                                     name = nameTrimmed,
                                     amount = AppSettings.convertToBaseCurrency(amount),
+                                    categoryId = currentBill?.categoryId,
                                     cycleType = selectedCycleType,
-                                    dayOfMonth = dueCalendar.get(Calendar.DAY_OF_MONTH),
+                                    dayOfMonth = selectedDayOfMonth,
                                     nextDueDate = selectedDueDateTime,
-                                    isActive = editingBill?.isActive ?: true,
+                                    isActive = currentBill?.isActive ?: true,
                                     avatar = selectedAvatar
                                 )
+                                savingBill = true
+                                dialogError = null
                                 scope.launch {
                                     try {
                                         val savedBill = withContext(Dispatchers.IO) {
-                                            val current = editingBill
+                                            val current = currentBill
                                             if (current == null) {
                                                 val id = repo.insertBill(newBill)
                                                 if (id > 0L) newBill.copy(id = id) else null
@@ -622,22 +614,34 @@ fun BillsScreen(
                                             throw IllegalStateException(tr("The bill could not be saved.", "账单保存失败。"))
                                         }
                                         BillReminderScheduler.schedule(context, savedBill)
+                                        appFeedback.success(if (currentBill == null) tr("Reminder added", "提醒已添加") else tr("Reminder saved", "提醒已保存"))
                                         editingBill = null
                                         showAddDialog = false
                                         loadBills()
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
                                     } catch (exception: Exception) {
                                         dialogError = exception.message
                                             ?: tr("Could not save the reminder. Please try again.", "无法保存提醒，请重试。")
+                                    } finally {
+                                        savingBill = false
                                     }
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = ExpensePurple)
+                            enabled = !savingBill,
+                            colors = ButtonDefaults.buttonColors(),
+                            contentPadding=PaddingValues(horizontal=10.dp,vertical=10.dp)
                         ) {
-                            Text(if (editingBill == null) tr("Save reminder", "保存提醒") else tr("Save changes", "保存修改"))
+                            if (savingBill) {
+                                CircularProgressIndicator(
+                                    Modifier.size(16.dp), strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else MooOnActionLabel(if (editingBill == null) tr("Save reminder", "保存提醒") else tr("Save changes", "保存修改"))
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { showAddDialog = false }) { Text(tr("Cancel", "取消")) }
+                        com.example.myexpenseapp.ui.components.OutlinedButton(enabled = !savingBill, onClick = { showAddDialog = false }) { Text(tr("Cancel", "取消")) }
                     }
                 )
             }
@@ -651,7 +655,7 @@ fun BillsScreen(
                     confirmButton = {
                         Button(
                             onClick = {
-                                scope.launch {
+                                appFeedback.launch(scope, tr("Reminder deleted", "提醒已删除")) {
                                     withContext(Dispatchers.IO) { repo.deleteBill(target.id) }
                                     BillReminderScheduler.cancel(context, target.id)
                                     deleteTarget = null
@@ -662,7 +666,7 @@ fun BillsScreen(
                         ) { Text(tr("Delete", "删除")) }
                     },
                     dismissButton = {
-                        TextButton(onClick = { deleteTarget = null }) { Text(tr("Cancel", "取消")) }
+                        com.example.myexpenseapp.ui.components.OutlinedButton(onClick = { deleteTarget = null }) { Text(tr("Cancel", "取消")) }
                     }
                 )
             }
@@ -678,6 +682,8 @@ fun BillsScreen(
                     selectedIndex = 2,
                     onItemClick = onBottomNavItem,
                     onCenterClick = onScan,
+                    onQrScanClick = onScanQr,
+                    onReceiptCodeScanClick = onReceiptCodeScan,
                     centerLabel = "Scan"
                 )
             }
@@ -692,16 +698,17 @@ private fun BillActionButton(
     background: Color,
     modifier: Modifier = Modifier,
     loading: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(36.dp),
-        enabled = !loading,
+        modifier = modifier.heightIn(min = 36.dp),
+        enabled = enabled && !loading,
         shape = RoundedCornerShape(11.dp),
         color = background
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
             if (loading) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = color)
             } else {
@@ -723,13 +730,13 @@ private fun defaultReminderTime(): Long =
     }.timeInMillis
 
 private fun formatReminderDate(timestamp: Long): String =
-    SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(timestamp))
+    AppSettings.formatDateTime(timestamp,"EEE, d MMM")
 
 private fun formatReminderTime(timestamp: Long): String =
-    SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(timestamp))
+    AppSettings.formatDateTime(timestamp,"h:mm a")
 
 private fun formatReminderDateTime(timestamp: Long): String =
-    SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(timestamp))
+    AppSettings.formatDateTime(timestamp,"d MMM, h:mm a")
 
 private fun billAmountMagnitudeLabel(amount: Double?): String? {
     val value = amount ?: return null
@@ -739,4 +746,78 @@ private fun billAmountMagnitudeLabel(amount: Double?): String? {
         kotlin.math.abs(value) >= 1_000 -> "K"
         else -> null
     }
+}
+
+@Composable
+internal fun BillReminderFrequencySelector(selected: CycleType,onSelect: (CycleType)->Unit) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        listOf(CycleType.DAILY to tr("Daily","每日"),CycleType.WEEKLY to tr("Weekly","每周"),
+            CycleType.MONTHLY to tr("Monthly","每月")).forEach { (cycle,label)->
+            val active=selected==cycle
+            Surface(Modifier.weight(1f).testTag("bill-cycle-"+cycle.name)
+                .selectable(active,role=Role.RadioButton,onClick={onSelect(cycle)}),
+                shape=RoundedCornerShape(12.dp),
+                color=if(active)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                contentColor=if(active)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                border=androidx.compose.foundation.BorderStroke(1.dp,
+                    if(active)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
+                Box(Modifier.padding(horizontal=6.dp,vertical=11.dp),contentAlignment=Alignment.Center) {
+                    MooOnActionLabel(label)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BillReminderDetailsDialog(
+    bill: RecurringBill,
+    onMarkDone: suspend () -> Unit,
+    onClose: () -> Unit
+) {
+    var busy by remember(bill.id) { mutableStateOf(false) }
+    var error by remember(bill.id) { mutableStateOf<String?>(null) }
+    val now = if (bill.isActive && bill.completionLockedUntil > 0) rememberSplitClock().value else 0L
+    val locked = now < bill.completionLockedUntil && bill.isActive
+    val secondsLeft = ((bill.completionLockedUntil - now).coerceAtLeast(0) + 999) / 1000
+    val scope = rememberCoroutineScope()
+    AlertDialog(onDismissRequest={if(!busy)onClose()},art=MooOnDialogArt.BILL_DETAILS,
+        title={Text(com.example.myexpenseapp.data.entity.billReminderTitle(bill.cycleType,AppSettings.currentLanguage))},
+        icon={CategoryGlyph(bill.avatar,Modifier.size(24.dp))},
+        text={
+            Text(bill.name,Modifier.testTag("bill-reminder-name"),
+                style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            MooOnDialogAmount(AppSettings.formatAmount(bill.amount))
+            MooOnDialogDetailRow(Icons.Outlined.CalendarMonth,tr("Date","日期"),
+                if(bill.isActive)formatReminderDate(bill.nextDueDate) else tr("Reminders off","提醒已关闭"))
+            if(bill.isActive)MooOnDialogDetailRow(Icons.Outlined.Schedule,tr("Time","时间"),
+                formatReminderTime(bill.nextDueDate),divider=false)
+            error?.let { Text(it, Modifier.testTag("bill-completion-error"), color=MaterialTheme.colorScheme.error) }
+        },
+        confirmButton={
+            Button(enabled = !busy && !locked, modifier = Modifier.testTag("bill-mark-done"), onClick = {
+                if (!bill.isActive) { onClose(); return@Button }
+                if (busy || System.currentTimeMillis() < bill.completionLockedUntil) return@Button
+                busy=true;error=null
+                scope.launch {
+                    try { onMarkDone();onClose() }
+                    catch(cancelled:CancellationException) {throw cancelled}
+                    catch(_:Exception) {error=tr("Could not complete this reminder. Check its current date and retry.",
+                        "提醒未能完成，请检查当前日期后重试。")}
+                    finally {busy=false}
+                }
+            }) {
+                MooOnActionLabel(when {
+                    busy -> tr("Saving…", "保存中…")
+                    locked -> {
+                        val clock = "%02d:%02d:%02d".format(java.util.Locale.US,
+                            secondsLeft / 3600 % 24, secondsLeft / 60 % 60, secondsLeft % 60)
+                        val days = secondsLeft / 86400
+                        tr("Next in ", "下次可完成 ") + if (days > 0) "$days" + tr("d ", "天 ") + clock else clock
+                    }
+                    bill.isActive -> tr("Mark as done", "标记为完成")
+                    else -> tr("Close", "关闭")
+                })
+            }
+        })
 }

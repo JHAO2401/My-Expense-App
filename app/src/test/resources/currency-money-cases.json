@@ -1,0 +1,62 @@
+[
+  {
+    "code": "MYR",
+    "entered": 10,
+    "rate": 1,
+    "stored": 10
+  },
+  {
+    "code": "USD",
+    "entered": 10,
+    "rate": 0.24295,
+    "stored": 41.16
+  },
+  {
+    "code": "SGD",
+    "entered": 10,
+    "rate": 0.31353,
+    "stored": 31.89
+  },
+  {
+    "code": "EUR",
+    "entered": 10,
+    "rate": 0.22189,
+    "stored": 45.07
+  },
+  {
+    "code": "GBP",
+    "entered": 10,
+    "rate": 0.18559,
+    "stored": 53.88
+  },
+  {
+    "code": "JPY",
+    "entered": 10,
+    "rate": 38.708,
+    "stored": 0.26
+  },
+  {
+    "code": "CNY",
+    "entered": 10,
+    "rate": 1.6196,
+    "stored": 6.17
+  },
+  {
+    "code": "IDR",
+    "entered": 10000,
+    "rate": 4439.24,
+    "stored": 2.25
+  },
+  {
+    "code": "AUD",
+    "entered": 10,
+    "rate": 0.36728,
+    "stored": 27.23
+  },
+  {
+    "code": "THB",
+    "entered": 10,
+    "rate": 8.2622,
+    "stored": 1.21
+  }
+]

@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.MyExpenseApp" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.MyExpenseApp" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/moo_on_cream</item>
+    </style>
+
+    <style name="Theme.MooOn.Starting" parent="Theme.MyExpenseApp">
+        <item name="android:windowBackground">@drawable/moo_on_starting_window</item>
+        <item name="android:statusBarColor">@color/moo_on_cream</item>
+        <item name="android:navigationBarColor">@color/moo_on_cream</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>
